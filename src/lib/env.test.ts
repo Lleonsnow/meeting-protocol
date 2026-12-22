@@ -6,6 +6,7 @@ const defaults = {
   LLM_MODEL: "deepseek/deepseek-v4.1-flash-1214",
   LLM_TEMPERATURE: 0.2,
   LLM_REASONING: "minimal",
+  LLM_MAX_TOKENS: 8000,
   LLM_TIMEOUT_MS: 55000,
   MAX_TRANSCRIPT_CHARS: 50000,
 };
@@ -26,11 +27,13 @@ it("uses defaults and caches the validated environment", async () => {
 
 it("converts numeric strings", async () => {
   vi.stubEnv("LLM_TEMPERATURE", "0.7");
+  vi.stubEnv("LLM_MAX_TOKENS", "12000");
   vi.stubEnv("LLM_TIMEOUT_MS", "30000");
   vi.stubEnv("MAX_TRANSCRIPT_CHARS", "1234");
   const { getEnv } = await import("./env");
   expect(getEnv()).toMatchObject({
     LLM_TEMPERATURE: 0.7,
+    LLM_MAX_TOKENS: 12000,
     LLM_TIMEOUT_MS: 30000,
     MAX_TRANSCRIPT_CHARS: 1234,
   });
@@ -58,3 +61,18 @@ it.each(["0", "2"])("accepts temperature %s", async (value) => {
   const { getEnv } = await import("./env");
   expect(getEnv().LLM_TEMPERATURE).toBe(Number(value));
 });
+
+it.each(["1000", "32000"])("accepts token limit %s", async (value) => {
+  vi.stubEnv("LLM_MAX_TOKENS", value);
+  const { getEnv } = await import("./env");
+  expect(getEnv().LLM_MAX_TOKENS).toBe(Number(value));
+});
+
+it.each(["999", "32001", "1000.5", "bad"])(
+  "rejects token limit %s",
+  async (value) => {
+    vi.stubEnv("LLM_MAX_TOKENS", value);
+    const { getEnv } = await import("./env");
+    expect(getEnv).toThrow("LLM_MAX_TOKENS");
+  },
+);

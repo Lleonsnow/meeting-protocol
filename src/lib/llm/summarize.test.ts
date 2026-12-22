@@ -37,6 +37,7 @@ beforeEach(() => {
   vi.stubEnv("LLM_MODEL", "test-model");
   vi.stubEnv("LLM_TEMPERATURE", "0.4");
   vi.stubEnv("LLM_REASONING", "low");
+  vi.stubEnv("LLM_MAX_TOKENS", "12000");
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -52,7 +53,7 @@ it.each([json, "\n```json\n" + json + "\n```\n"])(
     expect(create).toHaveBeenCalledExactlyOnceWith({
       model: "test-model",
       temperature: 0.4,
-      max_tokens: 4000,
+      max_tokens: 12000,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: buildUserMessage(transcript) },
@@ -72,8 +73,35 @@ it.each([json, "\n```json\n" + json + "\n```\n"])(
   },
 );
 
+it("logs the length limit and reasoning usage without retrying", async () => {
+  create.mockResolvedValue({
+    ...response(transcript, "length"),
+    usage: {
+      completion_tokens: 12000,
+      completion_tokens_details: { reasoning_tokens: 9500, extra: key },
+    },
+  });
+  await expect(summarize(transcript)).rejects.toMatchObject({
+    code: "LLM_BAD_OUTPUT",
+    status: 502,
+  });
+  expect(create).toHaveBeenCalledTimes(1);
+  const info = vi.mocked(console.info).mock.calls;
+  expect(info).toHaveLength(1);
+  expect(JSON.parse(info[0][0])).toMatchObject({
+    attempt: 1,
+    finishReason: "length",
+    usage: {
+      completion_tokens: 12000,
+      completion_tokens_details: { reasoning_tokens: 9500 },
+    },
+  });
+  const logs = JSON.stringify([info, vi.mocked(console.error).mock.calls]);
+  expect(logs).not.toContain(key);
+  expect(logs).not.toContain(transcript);
+});
+
 it.each([
-  response(json, "length"),
   response(json, "content_filter"),
   response(json, "error"),
   response(null),

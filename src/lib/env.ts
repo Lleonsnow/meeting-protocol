@@ -13,6 +13,7 @@ const envSchema = z.object({
     .default("deepseek/deepseek-v4.1-flash-1214"),
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
   LLM_REASONING: z.string().trim().min(1).default("minimal"),
+  LLM_MAX_TOKENS: z.coerce.number().int().min(1000).max(32000).default(8000),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(55000),
   MAX_TRANSCRIPT_CHARS: z.coerce.number().int().positive().default(50000),
 });

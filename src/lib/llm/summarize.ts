@@ -61,6 +61,12 @@ function parseContent(content: string) {
 const usageSchema = z.object({
   prompt_tokens: z.number().optional(),
   completion_tokens: z.number().optional(),
+  completion_tokens_details: z
+    .object({
+      reasoning_tokens: z.number().int().nonnegative().optional(),
+    })
+    .optional()
+    .catch(undefined),
   total_tokens: z.number().optional(),
   cost: z.number().optional(),
 });
@@ -87,7 +93,7 @@ export async function summarize(
     const body: ChatCompletionCreateParamsNonStreaming & OpenRouterExtras = {
       model: env.LLM_MODEL,
       temperature: env.LLM_TEMPERATURE,
-      max_tokens: 4000,
+      max_tokens: env.LLM_MAX_TOKENS,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: buildUserMessage(transcript) },
