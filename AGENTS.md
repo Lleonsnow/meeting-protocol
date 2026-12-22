@@ -65,22 +65,24 @@ src/
 | `TRANSCRIPT_TOO_LONG` | 413 | больше `MAX_TRANSCRIPT_CHARS` |
 | `INVALID_REQUEST` | 400 | невалидный JSON или тело |
 | `LLM_RATE_LIMITED` | 503 | `OpenAI.RateLimitError` (429) |
-| `LLM_UNAVAILABLE` | 504 | `APIConnectionError`, `APIConnectionTimeoutError`, 402 (нет средств на OpenRouter), 5xx |
-| `LLM_BAD_OUTPUT` | 502 | `finish_reason` равен `length`, `content_filter` или `error`; пустой `content`; JSON не проходит `LlmOutputSchema` после повторной попытки |
+| `LLM_UNAVAILABLE` | 504 | Истёк общий дедлайн, `APIConnectionError`, `APIConnectionTimeoutError`, 402 (нет средств на OpenRouter), 5xx |
+| `LLM_BAD_OUTPUT` | 502 | `finish_reason` равен `length`, `content_filter` или `error`; пустой `content`; JSON не проходит `LlmOutputSchema` после повторной попытки или на неё осталось меньше 5 с |
 | `INTERNAL` | 500 | всё остальное, в том числе 401/403 (неверный ключ: это ошибка конфигурации) |
 
 ## Работа с LLM (OpenRouter)
 - Модель по умолчанию — `deepseek/deepseek-v4.1-flash-1214`. Переопределяется через `LLM_MODEL`.
-- Клиент: `new OpenAI({ baseURL: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, timeout: env.LLM_TIMEOUT_MS, maxRetries: 2, defaultHeaders: { "X-Title": "Meeting Summarizer" } })`. Ретраи делает SDK, свой цикл ретраев сетевых ошибок не пиши.
-- Вызов: `client.chat.completions.create(body)`, без стриминга. В `body`:
+- Клиент: `new OpenAI({ baseURL: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, maxRetries: 2, defaultHeaders: { "X-Title": "Meeting Summarizer" } })`. Ретраи делает SDK, свой цикл ретраев сетевых ошибок не пиши.
+- Один `AbortSignal.timeout(env.LLM_DEADLINE_MS)` на весь `summarize()`, включая сетевые повторы SDK и повтор при ошибке формата. Передавай оставшийся бюджет в `timeout` каждой попытки. Браузер ждёт на 10 с дольше.
+- При истечении дедлайна верни `LLM_UNAVAILABLE` (504) с сообщением «Модель не ответила вовремя. Попробуйте ещё раз или сократите текст». Запиши `deadlineExceeded: true`, `code` и общую длительность `ms` без текста встречи.
+- Вызов: `client.chat.completions.create(body, { signal, timeout: remaining })`, без стриминга. В `body`:
   - `model: env.LLM_MODEL`, `temperature: env.LLM_TEMPERATURE`, `max_tokens: env.LLM_MAX_TOKENS`;
   - `messages`: `system` с промптом и `user` с расшифровкой внутри `<transcript>…</transcript>`;
   - `response_format: { type: "json_schema", json_schema: { name: "meeting_summary", strict: true, schema } }`. Функция `toStrictJsonSchema` строит схему из `LlmOutputSchema` через `z.toJSONSchema` с `io: "input"`. У каждого объекта все свойства обязательны и стоит `additionalProperties: false`. Поле `$schema` удаляется.
   - поля OpenRouter: `reasoning: { effort: env.LLM_REASONING }`, `provider: { data_collection: "deny", require_parameters: true }` (выбор провайдеров с поддержкой параметров запроса и запретом сбора данных), `usage: { include: true }`.
 - Полей OpenRouter нет в типах `openai`. Собери `body` в переменную с типом `ChatCompletionCreateParamsNonStreaming & OpenRouterExtras` (свой тип в `client.ts`) и передай её. `@ts-ignore` и `as any` не используй.
-- Разбор ответа: проверь `finish_reason`, возьми `choices[0].message.content`, сними обёртку ```json, если она есть, затем `JSON.parse` и `LlmOutputSchema.safeParse`. Если JSON невалиден или не проходит схему, сделай одну повторную попытку, потом `LLM_BAD_OUTPUT`.
+- Разбор ответа: проверь `finish_reason`, возьми `choices[0].message.content`, сними обёртку ```json, если она есть, затем `JSON.parse` и `LlmOutputSchema.safeParse`. Если JSON невалиден или не проходит схему, повтори исходный запрос один раз, только если осталось не меньше 5 с. Если времени меньше или повтор не удался из-за формата, верни `LLM_BAD_OUTPUT`.
 - Модель возвращает 1–3 дословных фрагмента на задачу. После Zod-проверки вызови `verifySources`. Она проверяет вхождение нормализованных фрагментов в расшифровку и возвращает `{ result, dropped }`. Неподтверждённые фрагменты удаляются без повтора запроса. Задачи остаются.
-- Ошибки ловишь через `instanceof` по классам `openai` (`RateLimitError`, `APIConnectionTimeoutError`, `APIConnectionError`, `APIError` со `status`), от частного к общему. Строки сообщений не сравнивай.
+- Ошибки ловишь через `instanceof` по классам `openai` (`RateLimitError`, `APIUserAbortError`, `APIConnectionTimeoutError`, `APIConnectionError`, `APIError` со `status`), от частного к общему. Строки сообщений не сравнивай.
 - Логируй `finishReason`, длительность и `usage` каждой попытки, включая `completion_tokens_details.reasoning_tokens` и `cost`, если OpenRouter их вернул. Число отброшенных цитат записывай в `sourcesDropped`.
 - В `route.ts`: `export const maxDuration = 60`.
 
@@ -107,9 +109,9 @@ src/
 - `LLM_BASE_URL`: по умолчанию `https://openrouter.ai/api/v1`
 - `LLM_MODEL`: по умолчанию `deepseek/deepseek-v4.1-flash-1214`
 - `LLM_TEMPERATURE`: по умолчанию `0.2`
-- `LLM_REASONING`: по умолчанию `minimal`
+- `LLM_REASONING`: по умолчанию `none`
 - `LLM_MAX_TOKENS`: целое число от `1000` до `32000`, по умолчанию `8000`
-- `LLM_TIMEOUT_MS`: по умолчанию `55000`
+- `LLM_DEADLINE_MS`: общий бюджет всех попыток в миллисекундах, целое число от `5000` до `55000`, по умолчанию `25000`
 - `MAX_TRANSCRIPT_CHARS`: по умолчанию `50000`
 
 Без ключа сервер падает при первом запросе с понятной ошибкой в логе, а клиент получает `INTERNAL`.
