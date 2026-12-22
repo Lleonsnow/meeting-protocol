@@ -1,0 +1,116 @@
+# Meeting Summarizer: веб-приложение, которое превращает расшифровку встречи в краткое резюме и список задач
+
+Тестовое задание (исходное ТЗ: `tz.log`). План работ по этапам: `docs/PLAN.md`. Работай строго в рамках текущего этапа.
+
+## Стек
+- Next.js (App Router, последняя стабильная) + TypeScript `strict`
+- Tailwind CSS + shadcn/ui (компоненты копируются в `src/components/ui/`)
+- Zod: валидация входа, ответа LLM, env
+- LLM: OpenRouter (OpenAI-совместимый API) через официальный пакет `openai` с `baseURL` из env. Без Vercel AI SDK и LangChain. Модель по умолчанию `z-ai/glm-5.3-flash`.
+- Vitest + React Testing Library: юнит-тесты; Playwright: e2e
+- ESLint (конфиг Next) + Prettier
+- Менеджер пакетов: `npm`
+- Деплой: Vercel
+
+## Команды
+- `npm run dev`: dev-сервер
+- `npm run build`: production-сборка
+- `npm run lint`: ESLint
+- `npm run typecheck`: `tsc --noEmit`
+- `npm run format`: Prettier `--write`
+- `npm test`: Vitest (один файл: `npx vitest run path/to/file.test.ts`)
+- `npm run e2e`: Playwright
+
+Перед сдачей этапа должны проходить `lint`, `typecheck`, `test` и `build`.
+
+## Архитектура
+```
+src/
+  app/
+    page.tsx                  # страница, серверный компонент
+    api/summarize/route.ts    # POST: парсинг, валидация, маппинг ошибок в HTTP
+  components/
+    meeting-form.tsx          # client component: ввод, отправка, состояния
+    summary-result.tsx        # разделы «Резюме встречи» и «Задачи»
+    task-list.tsx
+    ui/                       # shadcn/ui
+  lib/
+    schemas.ts                # Zod-схемы запроса, ответа LLM и ответа API; общие для клиента и сервера
+    errors.ts                 # коды ошибок и их тексты для пользователя
+    env.ts                    # валидация process.env через Zod (только сервер)
+    llm/
+      client.ts               # единственный экземпляр OpenAI-клиента, настроенный на OpenRouter
+      prompt.ts               # системный промпт
+      summarize.ts            # вызов модели, возвращает данные по MeetingSummarySchema или бросает типизированную ошибку
+```
+Правила:
+- Route handler не знает про SDK: он вызывает `summarize()` и переводит ошибки в HTTP.
+- В `lib/llm/` нет React и нет HTTP-ответов.
+- `lib/env.ts` и `lib/llm/*` импортируются только на сервере (`import "server-only"`).
+- Типы выводи из Zod (`z.infer`), не дублируй их интерфейсами.
+- Server Actions для отправки не использовать: нужен явный `POST /api/summarize`.
+
+## Контракт API
+`POST /api/summarize`, тело `{ "transcript": string }`.
+- 200: `{ "summary": string, "tasks": Task[] }`
+- ошибка: `{ "error": { "code": ErrorCode, "message": string } }`, где `message` на русском и показывается пользователю как есть
+
+`Task = { title: string, assignee: string | null, dueDate: string | null, sourceQuote: string }`
+
+| code | HTTP | когда |
+|---|---|---|
+| `EMPTY_TRANSCRIPT` | 400 | пусто или одни пробелы (страховка: клиент такое не отправляет) |
+| `TRANSCRIPT_TOO_LONG` | 413 | больше `MAX_TRANSCRIPT_CHARS` |
+| `INVALID_REQUEST` | 400 | невалидный JSON или тело |
+| `LLM_RATE_LIMITED` | 503 | `OpenAI.RateLimitError` (429) |
+| `LLM_UNAVAILABLE` | 504 | `APIConnectionError`, `APIConnectionTimeoutError`, 402 (нет средств на OpenRouter), 5xx |
+| `LLM_BAD_OUTPUT` | 502 | `finish_reason` равен `length`, `content_filter` или `error`; пустой `content`; JSON не проходит `MeetingSummarySchema` после повторной попытки |
+| `INTERNAL` | 500 | всё остальное, в том числе 401/403 (неверный ключ: это ошибка конфигурации) |
+
+## Работа с LLM (OpenRouter)
+- Клиент: `new OpenAI({ baseURL: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, timeout: env.LLM_TIMEOUT_MS, maxRetries: 2, defaultHeaders: { "X-Title": "Meeting Summarizer" } })`. Ретраи делает SDK, свой цикл ретраев сетевых ошибок не пиши.
+- Вызов: `client.chat.completions.create(body)`, без стриминга. В `body`:
+  - `model: env.LLM_MODEL`, `temperature: env.LLM_TEMPERATURE`, `max_tokens: 4000`;
+  - `messages`: `system` с промптом и `user` с расшифровкой внутри `<transcript>…</transcript>`;
+  - `response_format: { type: "json_object" }`; JSON-схема ответа описана в промпте словами и примером;
+  - поля OpenRouter: `reasoning: { effort: env.LLM_REASONING }`, `provider: { data_collection: "deny" }` (провайдер не хранит расшифровки), `usage: { include: true }`.
+- Полей OpenRouter нет в типах `openai`. Собери `body` в переменную с типом `ChatCompletionCreateParamsNonStreaming & OpenRouterExtras` (свой тип в `client.ts`) и передай её. `@ts-ignore` и `as any` не используй.
+- Разбор ответа: проверь `finish_reason`, возьми `choices[0].message.content`, сними обёртку ```json, если она есть, затем `JSON.parse` и `MeetingSummarySchema.safeParse`. Если JSON невалиден или не проходит схему, сделай одну повторную попытку, потом `LLM_BAD_OUTPUT`.
+- Ошибки ловишь через `instanceof` по классам `openai` (`RateLimitError`, `APIConnectionTimeoutError`, `APIConnectionError`, `APIError` со `status`), от частного к общему. Строки сообщений не сравнивай.
+- Логируй `usage` (токены и `cost`, если OpenRouter его вернул) и длительность.
+- В `route.ts`: `export const runtime = "nodejs"` и `export const maxDuration = 60`.
+
+## Требования к результату (из ТЗ, обязательны)
+- Ответственного и срок указывай только если их явно назвали на встрече. Иначе `null`; ничего не выдумывай.
+- Срок общего события не переносится на отдельные задачи. Пример из ТЗ: «выпустить в пятницу» — это срок релиза, а не задач Ани и Бориса.
+- Если задач нет, `tasks: []`, и UI прямо пишет, что задачи на встрече не обсуждались.
+- Резюме и задачи пишутся на языке расшифровки.
+- Пустой ввод или одни пробелы: сообщение пользователю, запрос на сервер не уходит.
+- Во время запроса виден индикатор загрузки, повторная отправка заблокирована.
+- При ошибке показываются понятное сообщение и кнопка «Повторить», введённый текст сохраняется.
+
+## Конвенции
+- Тексты интерфейса на русском, идентификаторы и комментарии на английском. Комментариев минимум.
+- Имена файлов в kebab-case, компоненты в PascalCase, именованные экспорты (кроме `page.tsx`, `layout.tsx` и `route.ts`).
+- Никаких `any`, `// @ts-ignore` и `eslint-disable` без веской причины.
+- Новые зависимости только если без них не обойтись. Не добавляй state-менеджеры, axios, react-query: хватает `fetch` и `useState`/`useReducer`.
+- Состояние формы описывай как discriminated union: `idle | loading | success | error`.
+- Доступность: у полей есть `label`, у ошибок `role="alert"`, у загрузки `aria-busy`, фокус виден, интерфейс работает с клавиатуры.
+
+## Окружение
+`.env.example` (коммитится) и `.env.local` (не коммитится):
+- `LLM_API_KEY`: ключ OpenRouter, обязателен
+- `LLM_BASE_URL`: по умолчанию `https://openrouter.ai/api/v1`
+- `LLM_MODEL`: по умолчанию `z-ai/glm-5.3-flash`
+- `LLM_TEMPERATURE`: по умолчанию `0.2`
+- `LLM_REASONING`: по умолчанию `minimal`
+- `LLM_TIMEOUT_MS`: по умолчанию `45000`
+- `MAX_TRANSCRIPT_CHARS`: по умолчанию `50000`
+
+Без ключа сервер падает при первом запросе с понятной ошибкой в логе, а клиент получает `INTERNAL`.
+
+## Запреты
+- Не коммить и не пушь: коммиты делает человек.
+- Не логируй текст расшифровки и ключи. Логировать можно длину текста, код ошибки, `usage` и время ответа.
+- Тесты не ходят в реальный API: LLM-клиент всегда мокается.
+- Ключ API никогда не попадает в клиентский бандл, переменные `NEXT_PUBLIC_*` для него не используются.
