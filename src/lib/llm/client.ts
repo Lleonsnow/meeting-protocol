@@ -5,7 +5,7 @@ import { getEnv } from "../env";
 
 export type OpenRouterExtras = {
   reasoning: { effort: string };
-  provider: { data_collection: "deny" };
+  provider: { data_collection: "deny"; require_parameters: true };
   usage: { include: true };
 };
 

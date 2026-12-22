@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { AppError } from "./errors";
 import {
   ApiErrorSchema,
+  LlmOutputSchema,
   MeetingSummarySchema,
   SummarizeRequestSchema,
   TaskSchema,
@@ -22,7 +23,7 @@ it("normalizes all model strings and keeps missing values explicit", () => {
     title: " Send ",
     assignee: " Sam ",
     dueDate: " tomorrow ",
-    sourceQuote: " Sam will send it ",
+    sources: [" Sam will send it "],
   };
   expect(
     MeetingSummarySchema.parse({ summary: " Done ", tasks: [task] }),
@@ -33,7 +34,7 @@ it("normalizes all model strings and keeps missing values explicit", () => {
         title: "Send",
         assignee: "Sam",
         dueDate: "tomorrow",
-        sourceQuote: "Sam will send it",
+        sources: ["Sam will send it"],
       },
     ],
   });
@@ -44,7 +45,7 @@ it("normalizes all model strings and keeps missing values explicit", () => {
     { assignee: undefined },
     { dueDate: undefined },
     { title: " " },
-    { sourceQuote: "" },
+    { sources: [""] },
   ])
     expect(TaskSchema.safeParse({ ...task, ...invalid }).success).toBe(false);
 });
@@ -61,3 +62,22 @@ it("formats the configured limit and validates error codes", () => {
     ApiErrorSchema.safeParse({ error: { code: "UNKNOWN", message } }).success,
   ).toBe(false);
 });
+
+it.each([
+  [[], false, true],
+  [["один"], true, true],
+  [["один", "два", "три"], true, true],
+  [["1", "2", "3", "4"], false, false],
+  [["   "], false, false],
+  ["фрагмент", false, false],
+] as const)(
+  "validates source cardinality for model and API (%#)",
+  (sources, model, api) => {
+    const data = {
+      summary: "Итог",
+      tasks: [{ title: "Задача", assignee: null, dueDate: null, sources }],
+    };
+    expect(LlmOutputSchema.safeParse(data).success).toBe(model);
+    expect(MeetingSummarySchema.safeParse(data).success).toBe(api);
+  },
+);

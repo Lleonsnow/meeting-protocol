@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { MeetingSummarySchema } from "../schemas";
+import { LlmOutputSchema } from "../schemas";
 import { SYSTEM_PROMPT, buildUserMessage } from "./prompt";
 
 it("requires explicit owners and deadlines and allows no tasks", () => {
@@ -19,14 +19,27 @@ it("keeps the release date separate from both tasks in the original example", ()
   expect(SYSTEM_PROMPT).toContain(transcript);
   const examples = SYSTEM_PROMPT.split("\n")
     .filter((line) => line.startsWith('{"summary":'))
-    .map((line) => MeetingSummarySchema.parse(JSON.parse(line)));
+    .map((line) => LlmOutputSchema.parse(JSON.parse(line)));
   expect(examples[0].tasks).toMatchObject([
     { assignee: "Аня", dueDate: null },
     { assignee: "Борис", dueDate: null },
   ]);
   for (const task of examples[0].tasks)
-    expect(transcript).toContain(task.sourceQuote);
-  expect(examples[1].tasks).toEqual([]);
+    for (const source of task.sources) expect(transcript).toContain(source);
+  expect(examples[1].tasks).toMatchObject([
+    {
+      title: "Заказать стулья для зала",
+      assignee: null,
+      dueDate: "до обеда во вторник",
+    },
+  ]);
+  const second = SYSTEM_PROMPT.split("Example transcript:")[2].split(
+    '{"summary"',
+  )[0];
+  expect(examples[1].tasks[0].sources).toHaveLength(3);
+  for (const fragment of examples[1].tasks[0].sources)
+    expect(second).toContain(fragment);
+  expect(examples[2].tasks).toEqual([]);
 });
 
 it("includes agreed actions without an owner and excludes unaccepted ideas", () => {
@@ -37,4 +50,21 @@ it("includes agreed actions without an owner and excludes unaccepted ideas", () 
     "Every action the summary describes as agreed must also appear in tasks.",
   );
   expect(SYSTEM_PROMPT).toContain("suggestions that were not accepted");
+});
+
+it("merges updates, filters unagreed work and uses single-utterance sources", () => {
+  for (const rule of [
+    "2–6 sentences",
+    "key themes",
+    "deferred owner",
+    "One commitment = one task",
+    "cancelled",
+    "postponed",
+    "unresolved",
+    "completed work",
+    "unless the condition was met",
+    "1–3 short verbatim fragments",
+    "single utterance",
+  ])
+    expect(SYSTEM_PROMPT).toContain(rule);
 });

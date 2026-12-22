@@ -13,7 +13,7 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
     );
   return (
     <ol className="space-y-3">
-      {tasks.map(({ title, assignee, dueDate, sourceQuote }, index) => (
+      {tasks.map(({ title, assignee, dueDate, sources }, index) => (
         <li key={index}>
           <Card className="border pt-5 pb-2 ring-0">
             <CardContent className="flex items-start gap-3 px-4 sm:gap-4 sm:px-5">
@@ -54,18 +54,25 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
                     )}
                   </div>
                 )}
-                <details className="group mt-1">
-                  <summary className="text-muted-foreground hover:text-primary flex w-fit list-none items-center gap-1 rounded text-sm [&::-webkit-details-marker]:hidden">
-                    Источник
-                    <ChevronDown
-                      aria-hidden
-                      className="size-4 group-open:rotate-180"
-                    />
-                  </summary>
-                  <blockquote className="border-primary text-muted-foreground mb-3 border-l-2 pl-3 leading-relaxed whitespace-pre-wrap italic">
-                    {sourceQuote}
-                  </blockquote>
-                </details>
+                {sources.length > 0 && (
+                  <details className="group mt-1">
+                    <summary className="text-muted-foreground hover:text-primary flex w-fit list-none items-center gap-1 rounded text-sm [&::-webkit-details-marker]:hidden">
+                      Источник
+                      <ChevronDown
+                        aria-hidden
+                        className="size-4 group-open:rotate-180"
+                      />
+                    </summary>
+                    {sources.map((source, i) => (
+                      <blockquote
+                        key={i}
+                        className="border-primary text-muted-foreground mb-3 border-l-2 pl-3 leading-relaxed whitespace-pre-wrap italic"
+                      >
+                        {source}
+                      </blockquote>
+                    ))}
+                  </details>
+                )}
               </div>
             </CardContent>
           </Card>

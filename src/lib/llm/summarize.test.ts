@@ -8,6 +8,8 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppError } from "../errors";
 import { SYSTEM_PROMPT, buildUserMessage } from "./prompt";
+import { LlmOutputSchema } from "../schemas";
+import { toStrictJsonSchema } from "./to-strict-json-schema";
 import { summarize } from "./summarize";
 
 const create = vi.hoisted(() => vi.fn());
@@ -56,9 +58,16 @@ it.each([json, "\n```json\n" + json + "\n```\n"])(
         { role: "user", content: buildUserMessage(transcript) },
       ],
       reasoning: { effort: "low" },
-      provider: { data_collection: "deny" },
+      provider: { data_collection: "deny", require_parameters: true },
       usage: { include: true },
-      response_format: { type: "json_object" },
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "meeting_summary",
+          strict: true,
+          schema: toStrictJsonSchema(LlmOutputSchema),
+        },
+      },
     });
   },
 );
@@ -89,11 +98,14 @@ it.each(["{", "{}", '{"summary":" ","tasks":[]}'])(
     create
       .mockResolvedValueOnce(response(bad))
       .mockResolvedValueOnce(response(json));
-    const onCost = vi.fn();
-    await expect(summarize(transcript, onCost)).resolves.toEqual(result);
+    const onAttempt = vi.fn();
+    await expect(summarize(transcript, onAttempt)).resolves.toEqual(result);
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[0][0]).toBe(create.mock.calls[1][0]);
-    expect(onCost.mock.calls).toEqual([[usage.cost], [usage.cost]]);
+    expect(onAttempt.mock.calls).toEqual([
+      [{ cost: usage.cost, sourcesDropped: 0 }],
+      [{ cost: usage.cost, sourcesDropped: 0 }],
+    ]);
     expect(JSON.parse(vi.mocked(console.info).mock.calls[1][0])).toMatchObject({
       attempt: 2,
     });
@@ -167,6 +179,7 @@ it("logs only metrics and safe error fields", async () => {
     ms: expect.any(Number),
     finishReason: "stop",
     usage,
+    sourcesDropped: 0,
     attempt: 1,
   });
   expect(JSON.parse(vi.mocked(console.error).mock.calls[0][0])).toMatchObject({
@@ -191,4 +204,24 @@ it("discards unexpected text in provider metrics", async () => {
   const logs = JSON.stringify(vi.mocked(console.info).mock.calls);
   expect(logs).not.toContain(transcript);
   expect(logs).not.toContain(key);
+});
+
+it("retries missing evidence but only filters invented fragments after parsing", async () => {
+  const output = (sources: string[]) => ({
+    summary: "Итог",
+    tasks: [{ title: "Задача", assignee: null, dueDate: null, sources }],
+  });
+  create
+    .mockResolvedValueOnce(response(JSON.stringify(output([]))))
+    .mockResolvedValueOnce(response(JSON.stringify(output(["вымысел"]))));
+  const metrics = vi.fn();
+  expect(await summarize(transcript, metrics)).toEqual(output([]));
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(metrics).toHaveBeenLastCalledWith({
+    cost: usage.cost,
+    sourcesDropped: 1,
+  });
+  expect(
+    JSON.parse(vi.mocked(console.info).mock.calls[1][0]).sourcesDropped,
+  ).toBe(1);
 });

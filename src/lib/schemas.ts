@@ -17,19 +17,29 @@ export const TaskSchema = z.object({
   dueDate: nullableText.describe(
     "The deadline stated for this task, verbatim, otherwise null.",
   ),
-  sourceQuote: text.describe(
-    "A short, exact excerpt from the transcript supporting this task.",
-  ),
+  sources: z
+    .array(text)
+    .max(3)
+    .describe("Verified excerpts from the transcript."),
 });
 
 export const MeetingSummarySchema = z.object({
-  summary: text.describe(
-    "Summarize key decisions and agreements in 2–5 concise sentences.",
-  ),
-  tasks: z
-    .array(TaskSchema)
-    .describe("All agreed actions, or an empty array if there are none."),
+  summary: text.describe("Main topics and decisions in 2–6 sentences."),
+  tasks: z.array(TaskSchema).describe("All agreed actions, or an empty array."),
 });
+
+const llmTask = TaskSchema.extend({
+  sources: TaskSchema.shape.sources
+    .min(1)
+    .describe(
+      "Verbatim excerpts, each from one utterance, supporting the action, owner or deadline.",
+    ),
+});
+
+export const LlmOutputSchema = MeetingSummarySchema.extend({
+  tasks: z.array(llmTask).describe("All agreed actions, or an empty array."),
+});
+export type LlmOutput = z.infer<typeof LlmOutputSchema>;
 
 export const ErrorCode = z.enum([
   "EMPTY_TRANSCRIPT",

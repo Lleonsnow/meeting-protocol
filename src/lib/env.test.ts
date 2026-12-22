@@ -3,10 +3,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const defaults = {
   LLM_BASE_URL: "https://openrouter.ai/api/v1",
-  LLM_MODEL: "z-ai/glm-5.3-flash",
+  LLM_MODEL: "deepseek/deepseek-v4.1-flash-1214",
   LLM_TEMPERATURE: 0.2,
   LLM_REASONING: "minimal",
-  LLM_TIMEOUT_MS: 45000,
+  LLM_TIMEOUT_MS: 55000,
   MAX_TRANSCRIPT_CHARS: 50000,
 };
 

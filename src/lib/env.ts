@@ -6,10 +6,14 @@ const requiredKey = "LLM_API_KEY is required";
 const envSchema = z.object({
   LLM_API_KEY: z.string({ error: requiredKey }).trim().min(1, requiredKey),
   LLM_BASE_URL: z.httpUrl().default("https://openrouter.ai/api/v1"),
-  LLM_MODEL: z.string().trim().min(1).default("z-ai/glm-5.3-flash"),
+  LLM_MODEL: z
+    .string()
+    .trim()
+    .min(1)
+    .default("deepseek/deepseek-v4.1-flash-1214"),
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
   LLM_REASONING: z.string().trim().min(1).default("minimal"),
-  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(45000),
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(55000),
   MAX_TRANSCRIPT_CHARS: z.coerce.number().int().positive().default(50000),
 });
 

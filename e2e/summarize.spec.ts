@@ -12,25 +12,25 @@ const result: MeetingSummary = {
       title: "Прислать обновлённый макет",
       assignee: "Лена",
       dueDate: "завтра до обеда",
-      sourceQuote: "Я пришлю обновлённый макет завтра до обеда.",
+      sources: ["Я пришлю обновлённый макет", "завтра до обеда."],
     },
     {
       title: "Сверить выгрузку с журналом заказов",
       assignee: "Артём",
       dueDate: null,
-      sourceQuote: "Я сверю выгрузку с журналом заказов.",
+      sources: ["Я сверю выгрузку с журналом заказов."],
     },
     {
       title: "Настроить доступ к отчёту",
       assignee: "Илья",
       dueDate: null,
-      sourceQuote: "Илья, настрой, пожалуйста, доступ к отчёту.",
+      sources: ["Илья, настрой, пожалуйста, доступ к отчёту."],
     },
     {
       title: "Обновить документацию",
       assignee: null,
       dueDate: null,
-      sourceQuote: "Обновление документации записываем в задачи.",
+      sources: [],
     },
   ],
 };
@@ -118,10 +118,16 @@ test("shows progress, summary and tasks with only the supplied details", async (
       ).toBeVisible();
     if (task.dueDate)
       await expect(badges.getByText("Срок: " + task.dueDate)).toBeVisible();
-    const quote = card.getByText(task.sourceQuote, { exact: true });
-    await expect(quote).toBeHidden();
-    await card.getByText("Источник").click();
-    await expect(quote).toBeVisible();
+    const toggle = card.getByText("Источник");
+    if (!task.sources.length) {
+      await expect(toggle).toHaveCount(0);
+      continue;
+    }
+    const quotes = card.locator("blockquote");
+    await expect(quotes.first()).toBeHidden();
+    await toggle.click();
+    await expect(quotes).toHaveText(task.sources);
+    await expect(quotes.last()).toBeVisible();
   }
 });
 

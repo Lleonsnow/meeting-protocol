@@ -14,7 +14,7 @@ async function main() {
     const start = Date.now();
     let cost: number | undefined = 0;
     try {
-      const result = await summarize(transcript.trim(), (value) => {
+      const result = await summarize(transcript.trim(), ({ cost: value }) => {
         cost =
           value === undefined || cost === undefined ? undefined : cost + value;
       });

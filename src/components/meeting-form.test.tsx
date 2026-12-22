@@ -15,13 +15,13 @@ const result = {
       title: "Подготовить макет",
       assignee: "Аня",
       dueDate: "завтра",
-      sourceQuote: "Аня подготовит макет завтра",
+      sources: ["Аня подготовит макет", "Срок завтра"],
     },
     {
       title: "Обновить документацию",
       assignee: null,
       dueDate: null,
-      sourceQuote: "Обновим документацию",
+      sources: [],
     },
   ],
 };
@@ -125,7 +125,10 @@ it("submits by keyboard, focuses the result and shows only known task details", 
   expect(first.querySelectorAll('[data-slot="badge"]')).toHaveLength(2);
   expect(second.querySelector('[data-slot="badge"]')).toBeNull();
   fireEvent.click(within(first).getByText("Источник"));
-  expect(within(first).getByText(result.tasks[0].sourceQuote)).toBeVisible();
+  for (const source of result.tasks[0].sources) {
+    expect(within(first).getByText(source)).toBeVisible();
+  }
+  expect(within(second).queryByText("Источник")).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Очистить"));
   expect(screen.queryByText(result.summary)).not.toBeInTheDocument();
   expect(field).toHaveValue("");

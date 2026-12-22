@@ -10,9 +10,14 @@ import type { ChatCompletionCreateParamsNonStreaming } from "openai/resources/ch
 import { z } from "zod";
 import { getEnv } from "../env";
 import { AppError } from "../errors";
-import { MeetingSummarySchema, type MeetingSummary } from "../schemas";
+import { LlmOutputSchema, type MeetingSummary } from "../schemas";
 import { getClient, type OpenRouterExtras } from "./client";
 import { buildUserMessage, SYSTEM_PROMPT } from "./prompt";
+
+import { toStrictJsonSchema } from "./to-strict-json-schema";
+import { verifySources } from "./verify-sources";
+
+const schema = toStrictJsonSchema(LlmOutputSchema);
 
 function mapError(cause: unknown) {
   if (cause instanceof AppError) return cause;
@@ -40,7 +45,7 @@ function parseContent(content: string) {
   } catch {
     return null;
   }
-  const parsed = MeetingSummarySchema.safeParse(value);
+  const parsed = LlmOutputSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 
@@ -62,7 +67,10 @@ const finishReasonSchema = z.enum([
 
 export async function summarize(
   transcript: string,
-  onCost?: (cost: number | undefined) => void,
+  onAttempt?: (metrics: {
+    cost: number | undefined;
+    sourcesDropped: number;
+  }) => void,
 ): Promise<MeetingSummary> {
   try {
     const env = getEnv();
@@ -75,9 +83,12 @@ export async function summarize(
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: buildUserMessage(transcript) },
       ],
-      response_format: { type: "json_object" },
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "meeting_summary", strict: true, schema },
+      },
       reasoning: { effort: env.LLM_REASONING },
-      provider: { data_collection: "deny" },
+      provider: { data_collection: "deny", require_parameters: true },
       usage: { include: true },
     };
 
@@ -88,6 +99,11 @@ export async function summarize(
       const finishReason =
         finishReasonSchema.safeParse(choice?.finish_reason).data ?? null;
       const usage = usageSchema.safeParse(response.usage).data ?? null;
+      const content =
+        finishReason === "stop" ? choice?.message?.content?.trim() : undefined;
+      const parsed = content ? parseContent(content) : null;
+      const verified = parsed ? verifySources(parsed, transcript) : null;
+      const sourcesDropped = verified?.dropped ?? 0;
       console.info(
         JSON.stringify({
           event: "summarize",
@@ -96,15 +112,13 @@ export async function summarize(
           ms: Date.now() - start,
           finishReason,
           usage,
+          sourcesDropped,
           attempt,
         }),
       );
-      onCost?.(usage?.cost);
-      if (finishReason !== "stop") throw new AppError("LLM_BAD_OUTPUT");
-      const content = choice?.message?.content?.trim();
+      onAttempt?.({ cost: usage?.cost, sourcesDropped });
       if (!content) throw new AppError("LLM_BAD_OUTPUT");
-      const result = parseContent(content);
-      if (result) return result;
+      if (verified) return verified.result;
     }
     throw new AppError("LLM_BAD_OUTPUT");
   } catch (cause) {
