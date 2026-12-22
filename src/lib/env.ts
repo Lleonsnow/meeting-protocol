@@ -1,0 +1,27 @@
+import "server-only";
+
+import { z } from "zod";
+
+const requiredKey = "LLM_API_KEY is required";
+const envSchema = z.object({
+  LLM_API_KEY: z.string({ error: requiredKey }).trim().min(1, requiredKey),
+  LLM_BASE_URL: z.httpUrl().default("https://openrouter.ai/api/v1"),
+  LLM_MODEL: z.string().trim().min(1).default("z-ai/glm-5.3-flash"),
+  LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
+  LLM_REASONING: z.string().trim().min(1).default("minimal"),
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(45000),
+  MAX_TRANSCRIPT_CHARS: z.coerce.number().int().positive().default(50000),
+});
+
+let cachedEnv: z.infer<typeof envSchema> | undefined;
+
+export function getEnv() {
+  return (cachedEnv ??= envSchema.parse(process.env));
+}
+
+export function getMaxTranscriptChars() {
+  return (
+    cachedEnv?.MAX_TRANSCRIPT_CHARS ??
+    envSchema.shape.MAX_TRANSCRIPT_CHARS.parse(process.env.MAX_TRANSCRIPT_CHARS)
+  );
+}
