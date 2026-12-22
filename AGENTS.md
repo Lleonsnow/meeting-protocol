@@ -10,7 +10,7 @@
 - Vitest + React Testing Library: юнит-тесты; Playwright: e2e
 - ESLint (конфиг Next) + Prettier
 - Менеджер пакетов: `npm`
-- Деплой: Vercel
+- Деплой: Netlify
 
 ## Команды
 - `npm run dev`: dev-сервер
@@ -73,7 +73,7 @@ src/
 - Модель по умолчанию — `deepseek/deepseek-v4.1-flash-1214`. Переопределяется через `LLM_MODEL`.
 - Клиент: `new OpenAI({ baseURL: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, timeout: env.LLM_TIMEOUT_MS, maxRetries: 2, defaultHeaders: { "X-Title": "Meeting Summarizer" } })`. Ретраи делает SDK, свой цикл ретраев сетевых ошибок не пиши.
 - Вызов: `client.chat.completions.create(body)`, без стриминга. В `body`:
-  - `model: env.LLM_MODEL`, `temperature: env.LLM_TEMPERATURE`, `max_tokens: 4000`;
+  - `model: env.LLM_MODEL`, `temperature: env.LLM_TEMPERATURE`, `max_tokens: env.LLM_MAX_TOKENS`;
   - `messages`: `system` с промптом и `user` с расшифровкой внутри `<transcript>…</transcript>`;
   - `response_format: { type: "json_schema", json_schema: { name: "meeting_summary", strict: true, schema } }`. Функция `toStrictJsonSchema` строит схему из `LlmOutputSchema` через `z.toJSONSchema` с `io: "input"`. У каждого объекта все свойства обязательны и стоит `additionalProperties: false`. Поле `$schema` удаляется.
   - поля OpenRouter: `reasoning: { effort: env.LLM_REASONING }`, `provider: { data_collection: "deny", require_parameters: true }` (выбор провайдеров с поддержкой параметров запроса и запретом сбора данных), `usage: { include: true }`.
@@ -81,8 +81,8 @@ src/
 - Разбор ответа: проверь `finish_reason`, возьми `choices[0].message.content`, сними обёртку ```json, если она есть, затем `JSON.parse` и `LlmOutputSchema.safeParse`. Если JSON невалиден или не проходит схему, сделай одну повторную попытку, потом `LLM_BAD_OUTPUT`.
 - Модель возвращает 1–3 дословных фрагмента на задачу. После Zod-проверки вызови `verifySources`. Она проверяет вхождение нормализованных фрагментов в расшифровку и возвращает `{ result, dropped }`. Неподтверждённые фрагменты удаляются без повтора запроса. Задачи остаются.
 - Ошибки ловишь через `instanceof` по классам `openai` (`RateLimitError`, `APIConnectionTimeoutError`, `APIConnectionError`, `APIError` со `status`), от частного к общему. Строки сообщений не сравнивай.
-- Логируй `usage` (токены и `cost`, если OpenRouter его вернул) и длительность. Число отброшенных цитат записывай в `sourcesDropped`.
-- В `route.ts`: `export const runtime = "nodejs"` и `export const maxDuration = 60`.
+- Логируй `finishReason`, длительность и `usage` каждой попытки, включая `completion_tokens_details.reasoning_tokens` и `cost`, если OpenRouter их вернул. Число отброшенных цитат записывай в `sourcesDropped`.
+- В `route.ts`: `export const maxDuration = 60`.
 
 ## Требования к результату (из ТЗ, обязательны)
 - Ответственного и срок указывай только если их явно назвали на встрече. Иначе `null`; ничего не выдумывай.
@@ -108,6 +108,7 @@ src/
 - `LLM_MODEL`: по умолчанию `deepseek/deepseek-v4.1-flash-1214`
 - `LLM_TEMPERATURE`: по умолчанию `0.2`
 - `LLM_REASONING`: по умолчанию `minimal`
+- `LLM_MAX_TOKENS`: целое число от `1000` до `32000`, по умолчанию `8000`
 - `LLM_TIMEOUT_MS`: по умолчанию `55000`
 - `MAX_TRANSCRIPT_CHARS`: по умолчанию `50000`
 
