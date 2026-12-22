@@ -1,0 +1,50 @@
+import { expect, it } from "vitest";
+import { toMarkdown } from "./to-markdown";
+
+const summary = "Договорились о выпуске.";
+const task = {
+  title: "Подготовить макет",
+  assignee: "Аня",
+  dueDate: "завтра до обеда",
+  sourceQuote: "Аня подготовит макет",
+};
+const heading = "## Резюме встречи\nДоговорились о выпуске.\n\n## Задачи\n";
+
+it("formats tasks and skips absent details", () => {
+  expect(
+    toMarkdown({
+      summary,
+      tasks: [
+        task,
+        {
+          ...task,
+          title: "Обновить документацию",
+          assignee: null,
+          dueDate: null,
+        },
+      ],
+    }),
+  ).toBe(
+    heading +
+      "- Подготовить макет — Аня, срок: завтра до обеда\n- Обновить документацию",
+  );
+});
+it("handles an owner or a deadline alone", () => {
+  expect(
+    toMarkdown({
+      summary,
+      tasks: [
+        { ...task, dueDate: null },
+        { ...task, assignee: null },
+      ],
+    }),
+  ).toBe(
+    heading +
+      "- Подготовить макет — Аня\n- Подготовить макет — срок: завтра до обеда",
+  );
+});
+it("explains an empty task list", () => {
+  expect(toMarkdown({ summary, tasks: [] })).toBe(
+    heading + "Задачи на встрече не обсуждались",
+  );
+});

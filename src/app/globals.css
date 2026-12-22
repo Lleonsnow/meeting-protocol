@@ -1,0 +1,122 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@theme inline {
+  --font-sans: var(--onest), sans-serif;
+  --font-serif: var(--lora), serif;
+  --font-heading: var(--font-sans);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  color-scheme: light;
+  --background: oklch(0.985 0.006 85);
+  --foreground: oklch(0.255 0.04 263);
+  --card: oklch(1 0 0);
+  --primary: oklch(0.49 0.18 265);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.951 0.022 265);
+  --muted: oklch(0.945 0.005 260);
+  --muted-foreground: oklch(0.465 0.025 260);
+  --border: oklch(0.878 0.009 260);
+  --input: oklch(0.78 0.016 260);
+  --destructive: oklch(0.48 0.15 26);
+  --radius: 0.65rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: oklch(0.206 0.005 74);
+    --foreground: oklch(0.955 0.008 85);
+    --card: oklch(0.251 0.005 74);
+    --primary: oklch(0.76 0.12 265);
+    --primary-foreground: oklch(0.18 0.04 265);
+    --secondary: oklch(0.33 0.045 265);
+    --muted: oklch(0.34 0.009 260);
+    --muted-foreground: oklch(0.772 0.013 260);
+    --border: oklch(0.396 0.012 260);
+    --input: oklch(0.55 0.016 260);
+    --destructive: oklch(0.78 0.12 26);
+  }
+}
+
+:root {
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary-foreground: var(--primary);
+  --accent: var(--secondary);
+  --accent-foreground: var(--primary);
+  --ring: var(--primary);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  button:enabled,
+  summary {
+    cursor: pointer;
+  }
+  button,
+  summary {
+    min-height: 40px;
+  }
+  kbd {
+    font-family: inherit;
+  }
+}
+:is(button, summary, textarea, a, [tabindex]):focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .result {
+    animation: reveal 200ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
