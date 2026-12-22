@@ -92,7 +92,7 @@ test("shows progress, summary and tasks with sources and missing-field labels", 
   page,
 }) => {
   const { submitSample, requests } = await openForm(page, async (route) => {
-    await delay(800);
+    await delay(2000);
     await route.fulfill({ json: result });
   });
   await submitSample();
