@@ -324,7 +324,7 @@ export function MeetingForm({
           <Textarea
             id="transcript"
             ref={field}
-            className="thin-scroll max-h-[50dvh] min-h-[min(15rem,50dvh)] resize-none overflow-y-auto overscroll-contain rounded-xl border-0 bg-transparent px-5 pt-4 leading-relaxed whitespace-break-spaces shadow-none outline-none! focus-visible:ring-0 md:text-base lg:field-sizing-fixed lg:max-h-none lg:min-h-0 lg:flex-1 dark:bg-transparent"
+            className="thin-scroll max-h-[50dvh] min-h-[min(15rem,50dvh)] resize-none overflow-y-auto overscroll-contain rounded-xl border-0 bg-transparent px-5 pt-4 leading-relaxed whitespace-break-spaces shadow-none outline-none! focus-visible:ring-0 aria-invalid:ring-0 md:text-base lg:field-sizing-fixed lg:max-h-none lg:min-h-0 lg:flex-1 dark:bg-transparent"
             placeholder="Вставьте расшифровку встречи с репликами участников…"
             value={transcript}
             readOnly={loading}
