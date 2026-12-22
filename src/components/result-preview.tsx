@@ -58,8 +58,12 @@ export function ResultSkeleton() {
         </div>
         <Skeleton className="mt-2 h-6 w-3/4" />
         <div className="mt-5 space-y-3 border-t pt-5">
-          <Skeleton className="h-5" />
-          <Skeleton className="h-5 w-4/5" />
+          {["w-4/5", "w-3/5"].map((width) => (
+            <div key={width} className="flex items-center gap-3 py-1 pl-1">
+              <Skeleton className="size-2 rounded-full" />
+              <Skeleton className={`h-5 ${width}`} />
+            </div>
+          ))}
         </div>
       </div>
       <div className="space-y-3">

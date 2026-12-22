@@ -19,7 +19,7 @@ it("rejects joined speech and preserves both original fragments", () => {
     sources: [fragments.join(" — "), ...fragments],
   };
   const input = {
-    summary: "Итог",
+    summary: ["Итог"],
     tasks: [task, { ...task, sources: ["Чужой текст", "..."] }],
   };
   const { result, dropped } = verifySources(input, transcript);

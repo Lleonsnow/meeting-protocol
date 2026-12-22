@@ -20,6 +20,9 @@ it("keeps the release date separate from both tasks in the original example", ()
   const examples = SYSTEM_PROMPT.split("\n")
     .filter((line) => line.startsWith('{"summary":'))
     .map((line) => LlmOutputSchema.parse(JSON.parse(line)));
+  expect(examples[0].summary).toEqual([
+    "Команда договорилась выпустить первую версию в пятницу.",
+  ]);
   expect(examples[0].tasks).toMatchObject([
     { assignee: "Аня", dueDate: null },
     { assignee: "Борис", dueDate: null },
@@ -54,7 +57,8 @@ it("includes agreed actions without an owner and excludes unaccepted ideas", () 
 
 it("merges updates, filters unagreed work and uses single-utterance sources", () => {
   for (const rule of [
-    "2–6 sentences",
+    "1–6 items",
+    "1–2 items",
     "key themes",
     "deferred owner",
     "One commitment = one task",

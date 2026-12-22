@@ -5,8 +5,10 @@ import { SAMPLE_TRANSCRIPT } from "../src/lib/sample-transcript";
 import type { ApiError, MeetingSummary } from "../src/lib/schemas";
 
 const result: MeetingSummary = {
-  summary:
-    "Команда согласовала изменения в отчёте. Следующий показ пройдёт в пятницу.",
+  summary: [
+    "Команда согласовала изменения в отчёте.",
+    "Следующий показ пройдёт в пятницу.",
+  ],
   tasks: [
     {
       title: "Прислать обновлённый макет",
@@ -43,7 +45,7 @@ const unavailable: ApiError = {
   },
 };
 const noTasks: MeetingSummary = {
-  summary: "Команда обсудила формат встреч. Решений не приняли.",
+  summary: ["Команда обсудила формат встреч, но решений не приняла."],
   tasks: [],
 };
 
@@ -100,12 +102,15 @@ test("shows progress, summary and tasks with sources and missing-field labels", 
   await expect(
     page.getByRole("heading", { level: 2, name: "Резюме встречи" }),
   ).toBeVisible();
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   await expect(
     page.getByRole("heading", { level: 2, name: "Задачи (4)" }),
   ).toBeVisible();
   expect(requests).toEqual([SAMPLE_TRANSCRIPT]);
-  const cards = page.getByRole("listitem");
+  const points = page.locator(".result ul").getByRole("listitem");
+  await expect(points).toHaveText(result.summary);
+  for (const point of await points.all()) await expect(point).toBeVisible();
+  const cards = page.locator(".result ol").getByRole("listitem");
   await expect(cards).toHaveCount(result.tasks.length);
   for (const [index, task] of result.tasks.entries()) {
     const card = cards.nth(index);
@@ -150,7 +155,10 @@ test("explains an empty task list", async ({ page }) => {
   await expect(
     page.getByText("На встрече не обсуждали конкретных задач"),
   ).toBeVisible();
-  await expect(page.getByRole("listitem")).toHaveCount(0);
+  await expect(page.locator(".result ul").getByRole("listitem")).toHaveText(
+    noTasks.summary,
+  );
+  await expect(page.locator(".result ol")).toHaveCount(0);
 });
 
 test("keeps the footer close to a short result at 360px", async ({ page }) => {
@@ -160,7 +168,7 @@ test("keeps the footer close to a short result at 360px", async ({ page }) => {
   );
   await field.fill("Обсудили формат встреч, ничего не решили.");
   await submit.click();
-  await expect(page.getByText(noTasks.summary)).toBeVisible();
+  await expect(page.getByText(noTasks.summary[0])).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => true));
   const gap = await page
     .locator(".result")
@@ -186,7 +194,7 @@ test("preserves the text and retries after a 503", async ({ page }) => {
   );
   await expect(field).toHaveValue(SAMPLE_TRANSCRIPT);
   await page.getByRole("button", { name: "Повторить" }).click();
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   expect(requests).toEqual([SAMPLE_TRANSCRIPT, SAMPLE_TRANSCRIPT]);
 });
 
@@ -248,7 +256,7 @@ test("submits once on Ctrl+Enter", async ({ page }) => {
   const { field, requests } = await openForm(page);
   await field.fill(SAMPLE_TRANSCRIPT);
   await field.press("Control+Enter");
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   expect(requests).toEqual([SAMPLE_TRANSCRIPT]);
 });
 
@@ -271,7 +279,9 @@ test("copies the summary and tasks as Markdown", async ({ page, context }) => {
   await page.getByRole("button", { name: "Скопировать как Markdown" }).click();
   await expect(page.getByText("Скопировано")).toBeVisible();
   const markdown = await page.evaluate(() => navigator.clipboard.readText());
-  expect(markdown).toContain("## Резюме встречи\n" + result.summary);
+  expect(markdown).toContain(
+    "## Резюме встречи\n- " + result.summary.join("\n- "),
+  );
   expect(markdown).toContain(
     "## Задачи\n- Прислать обновлённый макет — Лена, срок: завтра до обеда",
   );
@@ -288,7 +298,7 @@ test("fits the viewport before and after submission", async ({ page }) => {
   await page.evaluate(() => document.fonts.ready.then(() => true));
   await expect.poll(overflow).toBeLessThanOrEqual(0);
   await submitSample();
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   await expect.poll(overflow).toBeLessThanOrEqual(0);
 });
 
@@ -316,7 +326,7 @@ test("has no serious or critical axe violations", async ({ page }) => {
   const { submitSample, submit, field } = await openForm(page);
   await test.step("empty", check);
   await submitSample();
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   await test.step("result", check);
   await field.fill("Исправленная версия");
   await expect(
@@ -351,12 +361,12 @@ test("BUG-02 blocks stale Markdown until the text matches or is summarized again
   await field.fill("Версия Б");
   await expect(copy).toBeDisabled();
   await expect(copy).toHaveAccessibleDescription("Сначала обновите резюме");
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   await field.fill(" " + SAMPLE_TRANSCRIPT + "\n");
   await expect(copy).toBeEnabled();
   await field.fill("Версия Б");
   await page.getByRole("button", { name: "Обновить резюме" }).click();
-  await expect(page.getByText(noTasks.summary)).toBeVisible();
+  await expect(page.getByText(noTasks.summary[0])).toBeVisible();
   await expect(copy).toBeEnabled();
   expect(requests).toEqual([SAMPLE_TRANSCRIPT, "Версия Б"]);
 });
@@ -380,7 +390,7 @@ test("cancels a pending update and restores the previous result", async ({
     },
   );
   await submitSample();
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   await field.fill("Версия Б");
   await submit.click();
   await expect.poll(() => requests.length).toBe(2);
@@ -393,7 +403,7 @@ test("cancels a pending update and restores the previous result", async ({
   await expect(page.getByText("Запрос отменён")).toBeVisible();
   await expect(submit).toBeFocused();
   await expect(field).toHaveValue("Версия Б");
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Скопировать как Markdown" }),
   ).toBeDisabled();
@@ -402,13 +412,13 @@ test("cancels a pending update and restores the previous result", async ({
 test("undo restores the cleared draft and result", async ({ page }) => {
   const { field, submitSample } = await openForm(page);
   await submitSample();
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   await page.getByRole("button", { name: "Очистить" }).click();
   await expect(field).toHaveValue("");
-  await expect(page.getByText(result.summary)).toHaveCount(0);
+  await expect(page.getByText(result.summary[0])).toHaveCount(0);
   await page.getByRole("button", { name: "Вернуть" }).click();
   await expect(field).toHaveValue(SAMPLE_TRANSCRIPT);
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Скопировать как Markdown" }),
   ).toBeEnabled();
@@ -519,7 +529,7 @@ test("result appearance keeps layout shift below 0.1", async ({
     return () => cls;
   });
   await submit.click();
-  await expect(page.getByText(result.summary)).toBeVisible();
+  await expect(page.getByText(result.summary[0])).toBeVisible();
   await page.evaluate(async () => {
     await Promise.allSettled(document.getAnimations().map((a) => a.finished));
     await new Promise((resolve) =>

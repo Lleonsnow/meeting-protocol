@@ -19,7 +19,7 @@ vi.mock("./client", () => ({
 
 const transcript = "Confidential meeting content";
 const key = "private-test-token";
-const result = { summary: "Done", tasks: [] };
+const result = { summary: ["Done"], tasks: [] };
 const json = JSON.stringify(result);
 const usage = {
   prompt_tokens: 12,
@@ -112,16 +112,18 @@ it.each(["{", "{}", '{"summary":" ","tasks":[]}'])(
   },
 );
 
-it.each(["bad", "{}"])(
-  "stops after two invalid responses (%s)",
-  async (bad) => {
-    create.mockResolvedValue(response(bad));
-    await expect(summarize(transcript)).rejects.toMatchObject({
-      code: "LLM_BAD_OUTPUT",
-    });
-    expect(create).toHaveBeenCalledTimes(2);
-  },
-);
+it.each([
+  "bad",
+  "{}",
+  '{"summary":"Итог.","tasks":[]}',
+  '{"summary":["- ","• ","  "],"tasks":[]}',
+])("stops after two invalid responses (%s)", async (bad) => {
+  create.mockResolvedValue(response(bad));
+  await expect(summarize(transcript)).rejects.toMatchObject({
+    code: "LLM_BAD_OUTPUT",
+  });
+  expect(create).toHaveBeenCalledTimes(2);
+});
 
 function apiError(status: number) {
   return new APIError(status, {}, transcript + key, new Headers());
@@ -208,7 +210,7 @@ it("discards unexpected text in provider metrics", async () => {
 
 it("retries missing evidence but only filters invented fragments after parsing", async () => {
   const output = (sources: string[]) => ({
-    summary: "Итог",
+    summary: ["Итог"],
     tasks: [{ title: "Задача", assignee: null, dueDate: null, sources }],
   });
   create
@@ -224,4 +226,20 @@ it("retries missing evidence but only filters invented fragments after parsing",
   expect(
     JSON.parse(vi.mocked(console.info).mock.calls[1][0]).sourcesDropped,
   ).toBe(1);
+});
+
+it("cleans bullets and discards empty items before validating the summary", async () => {
+  create.mockResolvedValue(
+    response(
+      JSON.stringify({
+        summary: ["  - Готово. ", "", "1)", "• Ещё пункт."],
+        tasks: [],
+      }),
+    ),
+  );
+  await expect(summarize(transcript)).resolves.toEqual({
+    summary: ["Готово.", "Ещё пункт."],
+    tasks: [],
+  });
+  expect(create).toHaveBeenCalledTimes(1);
 });

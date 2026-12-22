@@ -52,7 +52,7 @@ src/
 
 ## Контракт API
 `POST /api/summarize`, тело `{ "transcript": string }`.
-- 200: `{ "summary": string, "tasks": Task[] }`
+- 200: `{ "summary": string[], "tasks": Task[] }`
 - ошибка: `{ "error": { "code": ErrorCode, "message": string } }`, где `message` на русском и показывается пользователю как есть
 
 `Task = { title: string, assignee: string | null, dueDate: string | null, sources: string[] }`

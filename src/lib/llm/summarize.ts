@@ -12,6 +12,7 @@ import { getEnv } from "../env";
 import { AppError } from "../errors";
 import { LlmOutputSchema, type MeetingSummary } from "../schemas";
 import { getClient, type OpenRouterExtras } from "./client";
+import { normalizeSummary } from "./normalize-summary";
 import { buildUserMessage, SYSTEM_PROMPT } from "./prompt";
 
 import { toStrictJsonSchema } from "./to-strict-json-schema";
@@ -37,6 +38,14 @@ function mapError(cause: unknown) {
   return new AppError("INTERNAL", { cause });
 }
 
+const normalizedOutputSchema = LlmOutputSchema.extend({
+  summary: z
+    .array(z.string())
+    .max(6)
+    .transform(normalizeSummary)
+    .pipe(LlmOutputSchema.shape.summary),
+});
+
 function parseContent(content: string) {
   const json = content.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
   let value: unknown;
@@ -45,7 +54,7 @@ function parseContent(content: string) {
   } catch {
     return null;
   }
-  const parsed = LlmOutputSchema.safeParse(value);
+  const parsed = normalizedOutputSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 

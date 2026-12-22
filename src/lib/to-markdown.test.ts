@@ -1,14 +1,15 @@
 import { expect, it } from "vitest";
 import { toMarkdown } from "./to-markdown";
 
-const summary = "Договорились о выпуске.";
+const summary = ["Договорились о выпуске.", "Обсудили сроки."];
 const task = {
   title: "Подготовить макет",
   assignee: "Аня",
   dueDate: "завтра до обеда",
   sources: ["Аня подготовит макет"],
 };
-const heading = "## Резюме встречи\nДоговорились о выпуске.\n\n## Задачи\n";
+const heading =
+  "## Резюме встречи\n- Договорились о выпуске.\n- Обсудили сроки.\n\n## Задачи\n";
 
 it("marks a missing owner and omits absent deadlines", () => {
   expect(

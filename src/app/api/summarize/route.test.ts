@@ -61,7 +61,7 @@ async function expectError(
 
 it("allows both exact limits and trims before checking length and summarizing", async () => {
   const text = "а".repeat(max);
-  const result = { summary: "Итоги встречи", tasks: [] };
+  const result = { summary: ["Итоги встречи"], tasks: [] };
   vi.mocked(summarize).mockResolvedValue(result);
   const body = await post(
     request(JSON.stringify({ transcript: " " + text + "\n" }), limitBytes),

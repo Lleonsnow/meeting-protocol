@@ -24,7 +24,13 @@ export const TaskSchema = z.object({
 });
 
 export const MeetingSummarySchema = z.object({
-  summary: text.describe("Main topics and decisions in 2–6 sentences."),
+  summary: z
+    .array(text.max(300))
+    .min(1)
+    .max(6)
+    .describe(
+      "Key decisions and topics, one short sentence per item, 1–6 items.",
+    ),
   tasks: z.array(TaskSchema).describe("All agreed actions, or an empty array."),
 });
 

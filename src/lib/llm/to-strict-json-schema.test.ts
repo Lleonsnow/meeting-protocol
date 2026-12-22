@@ -9,9 +9,15 @@ it("requires every property and disallows extra properties at both levels", () =
       "additionalProperties": false,
       "properties": {
         "summary": {
-          "description": "Main topics and decisions in 2–6 sentences.",
-          "minLength": 1,
-          "type": "string",
+          "description": "Key decisions and topics, one short sentence per item, 1–6 items.",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "type": "array",
         },
         "tasks": {
           "description": "All agreed actions, or an empty array.",

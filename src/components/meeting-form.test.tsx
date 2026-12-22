@@ -12,7 +12,7 @@ vi.mock("@/lib/pluralize", { spy: true });
 const fetchMock = vi.fn<typeof fetch>();
 const draftKey = "meeting-summarizer:draft";
 const result = {
-  summary: "Итог встречи",
+  summary: ["Итог встречи"],
   tasks: [
     {
       title: "Подготовить макет",
@@ -138,7 +138,7 @@ it.each([200, 503])(
     submit();
     await act(() => vi.advanceTimersByTimeAsync(299));
     expect(
-      screen.getByText(status === 200 ? result.summary : error.message),
+      screen.getByText(status === 200 ? result.summary[0] : error.message),
     ).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(500));
     observer.disconnect();
@@ -198,9 +198,14 @@ it("submits by keyboard, focuses the result and marks missing details and reveal
       body: JSON.stringify({ transcript: "Текст" }),
     }),
   );
-  expect(screen.getByText(result.summary)).toBeVisible();
+  expect(screen.getByText(result.summary[0])).toBeVisible();
   expect(screen.getByRole("heading", { name: "Задачи (2)" })).toBeVisible();
-  const [first, second] = screen.getAllByRole("listitem");
+  const [summaryList, taskList] = screen.getAllByRole("list");
+  expect(summaryList.tagName).toBe("UL");
+  expect(within(summaryList).getByRole("listitem")).toHaveTextContent(
+    result.summary[0],
+  );
+  const [first, second] = within(taskList).getAllByRole("listitem");
   expect(within(first).getByText("Аня")).toBeVisible();
   expect(within(first).getByText("Срок: завтра")).toBeVisible();
   expect(first.querySelectorAll('[data-slot="badge"]')).toHaveLength(2);
@@ -216,7 +221,7 @@ it("submits by keyboard, focuses the result and marks missing details and reveal
   }
   expect(within(second).queryByText("Источник")).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Очистить"));
-  expect(screen.queryByText(result.summary)).not.toBeInTheDocument();
+  expect(screen.queryByText(result.summary[0])).not.toBeInTheDocument();
   expect(field).toHaveValue("");
 });
 
@@ -271,7 +276,7 @@ it.each(["Текст", "Новый текст"])(
     expect(field).toHaveValue("Текст");
     edit(text);
     fireEvent.click(screen.getByText("Повторить"));
-    expect(await screen.findByText(result.summary)).toBeVisible();
+    expect(await screen.findByText(result.summary[0])).toBeVisible();
     expect(fetchMock.mock.calls[1][1]?.body).toBe(
       JSON.stringify({ transcript: text }),
     );
@@ -346,11 +351,13 @@ const refresh = () => screen.getByRole("button", { name: "Обновить ре�
 it("only allows copying when the trimmed text matches the submitted snapshot", async () => {
   fetchMock
     .mockResolvedValueOnce(Response.json(result))
-    .mockResolvedValueOnce(Response.json({ ...result, summary: "Новый итог" }));
+    .mockResolvedValueOnce(
+      Response.json({ ...result, summary: ["Новый итог"] }),
+    );
   const { edit, submit } = setup(12);
   edit("  Текст  ");
   submit();
-  await screen.findByText(result.summary);
+  await screen.findByText(result.summary[0]);
   expect(copyButton()).toBeEnabled();
   edit("Правка");
   const block = screen.getByRole("group", { description: staleMessage });
@@ -395,23 +402,23 @@ it("restores stale results on cancel and ignores a late response during the next
   const { field, edit, button, submit } = setup();
   edit("А");
   submit();
-  await screen.findByText(result.summary);
+  await screen.findByText(result.summary[0]);
   edit("Б");
   fireEvent.click(refresh());
   fireEvent.click(await screen.findByText("Отменить"));
   expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(true);
   expect(button).toHaveFocus();
   expect(field).toHaveValue("Б");
-  expect(screen.getByText(result.summary)).toBeVisible();
+  expect(screen.getByText(result.summary[0])).toBeVisible();
   expect(copyButton()).toBeDisabled();
   submit();
   await act(async () => {
-    resolveFirst(Response.json({ ...result, summary: "Поздний ответ" }));
+    resolveFirst(Response.json({ ...result, summary: ["Поздний ответ"] }));
   });
   expect(button).toBeDisabled();
   expect(screen.queryByText("Поздний ответ")).not.toBeInTheDocument();
   await act(async () => {
-    resolveNext(Response.json({ ...result, summary: "Актуальный ответ" }));
+    resolveNext(Response.json({ ...result, summary: ["Актуальный ответ"] }));
   });
   expect(screen.getByText("Актуальный ответ")).toBeVisible();
   expect(copyButton()).toBeEnabled();
@@ -435,13 +442,13 @@ it("undoes clearing a stale result including its original snapshot", async () =>
   const { field, edit, submit } = setup();
   edit("Первая версия");
   submit();
-  await screen.findByText(result.summary);
+  await screen.findByText(result.summary[0]);
   edit("Вторая версия");
   fireEvent.click(screen.getByText("Очистить"));
   expect(field).toHaveValue("");
   fireEvent.click(await screen.findByRole("button", { name: "Вернуть" }));
   expect(field).toHaveValue("Вторая версия");
-  expect(screen.getByText(result.summary)).toBeVisible();
+  expect(screen.getByText(result.summary[0])).toBeVisible();
   expect(copyButton()).toBeDisabled();
   edit("Первая версия");
   expect(copyButton()).toBeEnabled();
@@ -492,7 +499,7 @@ it("does not render the summary again while typing with unchanged freshness", as
   const { edit, submit } = setup();
   edit("Текст");
   submit();
-  await screen.findByText(result.summary);
+  await screen.findByText(result.summary[0]);
   // SummaryResult calls pluralize exactly once per render.
   vi.mocked(pluralize).mockClear();
   edit("Текст ");

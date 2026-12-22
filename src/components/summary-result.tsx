@@ -65,9 +65,13 @@ export const SummaryResult = memo(function SummaryResult({
           <span className="whitespace-nowrap">{assigned} с ответственным</span>{" "}
           <span className="whitespace-nowrap">· {dated} со сроком</span>
         </p>
-        <p className="mt-5 max-w-[65ch] border-t pt-5 font-serif text-lg leading-relaxed whitespace-pre-wrap sm:text-[19px]">
-          {result.summary}
-        </p>
+        <ul className="marker:text-primary mt-5 max-w-[65ch] list-disc space-y-[0.5em] border-t pt-5 pl-5 font-serif text-lg leading-relaxed whitespace-pre-wrap sm:text-[19px]">
+          {result.summary.map((item, index) => (
+            <li key={index} className="pl-1">
+              {item}
+            </li>
+          ))}
+        </ul>
       </section>
       <section className="space-y-4">
         <h2 className="text-xl font-semibold tracking-tight">

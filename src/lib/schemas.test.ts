@@ -26,9 +26,9 @@ it("normalizes all model strings and keeps missing values explicit", () => {
     sources: [" Sam will send it "],
   };
   expect(
-    MeetingSummarySchema.parse({ summary: " Done ", tasks: [task] }),
+    MeetingSummarySchema.parse({ summary: [" Done "], tasks: [task] }),
   ).toEqual({
-    summary: "Done",
+    summary: ["Done"],
     tasks: [
       {
         title: "Send",
@@ -74,10 +74,27 @@ it.each([
   "validates source cardinality for model and API (%#)",
   (sources, model, api) => {
     const data = {
-      summary: "Итог",
+      summary: ["Итог"],
       tasks: [{ title: "Задача", assignee: null, dueDate: null, sources }],
     };
     expect(LlmOutputSchema.safeParse(data).success).toBe(model);
     expect(MeetingSummarySchema.safeParse(data).success).toBe(api);
+  },
+);
+
+it.each([
+  [[], false],
+  [["Один."], true],
+  [Array(6).fill("Пункт."), true],
+  [Array(7).fill("Пункт."), false],
+  [["Пункт.", "   "], false],
+  [["x".repeat(300)], true],
+  [["x".repeat(301)], false],
+  ["Один.", false],
+] as const)(
+  "checks summary bounds in both contracts (%#)",
+  (summary, valid) => {
+    for (const schema of [LlmOutputSchema, MeetingSummarySchema])
+      expect(schema.safeParse({ summary, tasks: [] }).success).toBe(valid);
   },
 );
