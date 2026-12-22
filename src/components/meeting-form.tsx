@@ -112,12 +112,18 @@ function LoadingHint({ shortcut }: { shortcut: string }) {
       aria-live="off"
       className="inline-block w-60 max-w-full text-left tabular-nums"
     >
-      Прошло {seconds} с · обычно 5–15 секунд
+      Прошло {seconds} с · обычно до 10 секунд
     </span>
   );
 }
 
-export function MeetingForm({ maxChars }: { maxChars: number }) {
+export function MeetingForm({
+  maxChars,
+  deadlineMs,
+}: {
+  maxChars: number;
+  deadlineMs: number;
+}) {
   const [state, dispatch] = useReducer(reducer, {
     status: "idle",
     transcript: "",
@@ -241,7 +247,7 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
     pending.current = controller;
     toast.dismiss("undo-transcript");
     dispatch({ status: "loading", previous: state, showProgress: false });
-    const result = await requestSummary(text, controller.signal);
+    const result = await requestSummary(text, controller.signal, deadlineMs);
     if (pending.current !== controller || controller.signal.aborted) return;
     pending.current = null;
     if ("error" in result) {

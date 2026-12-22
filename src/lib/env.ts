@@ -12,9 +12,9 @@ const envSchema = z.object({
     .min(1)
     .default("deepseek/deepseek-v4.1-flash-1214"),
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
-  LLM_REASONING: z.string().trim().min(1).default("minimal"),
+  LLM_REASONING: z.string().trim().min(1).default("none"),
   LLM_MAX_TOKENS: z.coerce.number().int().min(1000).max(32000).default(8000),
-  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(55000),
+  LLM_DEADLINE_MS: z.coerce.number().int().min(5000).max(55000).default(25000),
   MAX_TRANSCRIPT_CHARS: z.coerce.number().int().positive().default(50000),
 });
 
@@ -28,5 +28,12 @@ export function getMaxTranscriptChars() {
   return (
     cachedEnv?.MAX_TRANSCRIPT_CHARS ??
     envSchema.shape.MAX_TRANSCRIPT_CHARS.parse(process.env.MAX_TRANSCRIPT_CHARS)
+  );
+}
+
+export function getLlmDeadlineMs() {
+  return (
+    cachedEnv?.LLM_DEADLINE_MS ??
+    envSchema.shape.LLM_DEADLINE_MS.parse(process.env.LLM_DEADLINE_MS)
   );
 }

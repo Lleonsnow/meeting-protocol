@@ -162,3 +162,16 @@ it("reports a missing key only in the server log", async () => {
   );
   expect(summarize).not.toHaveBeenCalled();
 });
+
+it("returns the deadline message with the existing unavailable code", async () => {
+  const { ModelDeadlineError } = await import("@/lib/errors");
+  vi.mocked(summarize).mockRejectedValue(
+    new ModelDeadlineError(new Error("private")),
+  );
+  await expectError(
+    request(valid),
+    504,
+    "LLM_UNAVAILABLE",
+    "Модель не ответила вовремя. Попробуйте ещё раз или сократите текст",
+  );
+});

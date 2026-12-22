@@ -19,9 +19,10 @@ const invalidResponse: ApiError = {
 export async function requestSummary(
   transcript: string,
   signal: AbortSignal,
+  deadlineMs: number,
 ): Promise<MeetingSummary | ApiError> {
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), 65_000);
+  const timer = setTimeout(() => timeout.abort(), deadlineMs + 10_000);
   const combined = AbortSignal.any([signal, timeout.signal]);
   try {
     const response = await fetch("/api/summarize", {

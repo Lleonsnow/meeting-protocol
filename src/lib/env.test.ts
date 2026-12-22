@@ -5,9 +5,9 @@ const defaults = {
   LLM_BASE_URL: "https://openrouter.ai/api/v1",
   LLM_MODEL: "deepseek/deepseek-v4.1-flash-1214",
   LLM_TEMPERATURE: 0.2,
-  LLM_REASONING: "minimal",
+  LLM_REASONING: "none",
   LLM_MAX_TOKENS: 8000,
-  LLM_TIMEOUT_MS: 55000,
+  LLM_DEADLINE_MS: 25000,
   MAX_TRANSCRIPT_CHARS: 50000,
 };
 
@@ -28,13 +28,13 @@ it("uses defaults and caches the validated environment", async () => {
 it("converts numeric strings", async () => {
   vi.stubEnv("LLM_TEMPERATURE", "0.7");
   vi.stubEnv("LLM_MAX_TOKENS", "12000");
-  vi.stubEnv("LLM_TIMEOUT_MS", "30000");
+  vi.stubEnv("LLM_DEADLINE_MS", "30000");
   vi.stubEnv("MAX_TRANSCRIPT_CHARS", "1234");
   const { getEnv } = await import("./env");
   expect(getEnv()).toMatchObject({
     LLM_TEMPERATURE: 0.7,
     LLM_MAX_TOKENS: 12000,
-    LLM_TIMEOUT_MS: 30000,
+    LLM_DEADLINE_MS: 30000,
     MAX_TRANSCRIPT_CHARS: 1234,
   });
 });
@@ -74,5 +74,26 @@ it.each(["999", "32001", "1000.5", "bad"])(
     vi.stubEnv("LLM_MAX_TOKENS", value);
     const { getEnv } = await import("./env");
     expect(getEnv).toThrow("LLM_MAX_TOKENS");
+  },
+);
+
+it.each(["5000", "55000"])(
+  "accepts deadline %s and exposes it without the API key",
+  async (value) => {
+    vi.stubEnv("LLM_DEADLINE_MS", value);
+    vi.stubEnv("LLM_API_KEY", undefined);
+    const { getEnv, getLlmDeadlineMs } = await import("./env");
+    expect(getLlmDeadlineMs()).toBe(Number(value));
+    vi.stubEnv("LLM_API_KEY", "test-key");
+    expect(getEnv().LLM_DEADLINE_MS).toBe(Number(value));
+  },
+);
+
+it.each(["4999", "55001", "25000.5", "bad"])(
+  "rejects deadline %s",
+  async (value) => {
+    vi.stubEnv("LLM_DEADLINE_MS", value);
+    const { getEnv } = await import("./env");
+    expect(getEnv).toThrow("LLM_DEADLINE_MS");
   },
 );

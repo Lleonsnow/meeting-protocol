@@ -1,7 +1,7 @@
 import { LockKeyhole } from "lucide-react";
 import { MeetingForm } from "@/components/meeting-form";
 import { ProtocolMark } from "@/components/protocol-mark";
-import { getMaxTranscriptChars } from "@/lib/env";
+import { getLlmDeadlineMs, getMaxTranscriptChars } from "@/lib/env";
 import { description } from "@/lib/site";
 
 export default function Home() {
@@ -17,7 +17,10 @@ export default function Home() {
         </p>
       </header>
       <main className="py-7 sm:py-10">
-        <MeetingForm maxChars={getMaxTranscriptChars()} />
+        <MeetingForm
+          maxChars={getMaxTranscriptChars()}
+          deadlineMs={getLlmDeadlineMs()}
+        />
       </main>
       <footer className="text-muted-foreground flex items-start gap-2 border-t py-6 text-[13px] leading-5">
         <LockKeyhole className="mt-0.5 size-4 shrink-0" aria-hidden />

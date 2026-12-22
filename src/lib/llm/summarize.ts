@@ -4,12 +4,13 @@ import {
   APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
+  APIUserAbortError,
   RateLimitError,
 } from "openai";
 import type { ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
 import { z } from "zod";
 import { getEnv } from "../env";
-import { AppError } from "../errors";
+import { AppError, ModelDeadlineError } from "../errors";
 import { LlmOutputSchema, type MeetingSummary } from "../schemas";
 import { getClient, type OpenRouterExtras } from "./client";
 import { normalizeSummary } from "./normalize-summary";
@@ -87,8 +88,13 @@ export async function summarize(
     sourcesDropped: number;
   }) => void,
 ): Promise<MeetingSummary> {
+  const startedAt = Date.now();
+  let signal: AbortSignal | undefined;
+  let deadlineAt = Infinity;
   try {
     const env = getEnv();
+    deadlineAt = startedAt + env.LLM_DEADLINE_MS;
+    signal = AbortSignal.timeout(env.LLM_DEADLINE_MS);
     const client = getClient();
     const body: ChatCompletionCreateParamsNonStreaming & OpenRouterExtras = {
       model: env.LLM_MODEL,
@@ -109,7 +115,14 @@ export async function summarize(
 
     for (let attempt = 1; attempt <= 2; attempt++) {
       const start = Date.now();
-      const response = await client.chat.completions.create(body);
+      const remaining = deadlineAt - start;
+      if (attempt > 1 && remaining < 5000) throw new AppError("LLM_BAD_OUTPUT");
+      if (remaining <= 0) throw new ModelDeadlineError(signal.reason);
+      const response = await client.chat.completions.create(body, {
+        signal,
+        timeout: remaining,
+      });
+      signal.throwIfAborted();
       const choice = response.choices?.[0];
       const finishReason =
         finishReasonSchema.safeParse(choice?.finish_reason).data ?? null;
@@ -137,12 +150,22 @@ export async function summarize(
     }
     throw new AppError("LLM_BAD_OUTPUT");
   } catch (cause) {
-    const error = mapError(cause);
+    const expired =
+      (signal?.aborted &&
+        (cause instanceof APIUserAbortError ||
+          cause === signal.reason ||
+          cause instanceof APIConnectionTimeoutError)) ||
+      (cause instanceof APIConnectionTimeoutError && Date.now() >= deadlineAt);
+    const error = expired ? new ModelDeadlineError(cause) : mapError(cause);
     console.error(
       JSON.stringify({
         event: "summarize",
         code: error.code,
         status: error.status,
+        ...(error instanceof ModelDeadlineError && {
+          deadlineExceeded: true,
+          ms: Date.now() - startedAt,
+        }),
         causeName: cause instanceof Error ? cause.name : undefined,
         upstreamStatus: cause instanceof APIError ? cause.status : undefined,
       }),

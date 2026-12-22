@@ -58,3 +58,11 @@ export class AppError extends Error {
     this.status = errors[code].status;
   }
 }
+
+export class ModelDeadlineError extends AppError {
+  constructor(cause: unknown) {
+    super("LLM_UNAVAILABLE", { cause });
+    this.message =
+      "Модель не ответила вовремя. Попробуйте ещё раз или сократите текст";
+  }
+}

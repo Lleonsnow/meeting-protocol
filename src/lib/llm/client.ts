@@ -17,7 +17,6 @@ export function getClient() {
     client = new OpenAI({
       baseURL: env.LLM_BASE_URL,
       apiKey: env.LLM_API_KEY,
-      timeout: env.LLM_TIMEOUT_MS,
       maxRetries: 2,
       defaultHeaders: { "X-Title": "Meeting Summarizer" },
       logLevel: "off",

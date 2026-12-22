@@ -3,6 +3,7 @@ import {
   APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
+  APIUserAbortError,
   RateLimitError,
 } from "openai";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -36,13 +37,15 @@ beforeEach(() => {
   vi.stubEnv("LLM_API_KEY", key);
   vi.stubEnv("LLM_MODEL", "test-model");
   vi.stubEnv("LLM_TEMPERATURE", "0.4");
-  vi.stubEnv("LLM_REASONING", "low");
+  vi.stubEnv("LLM_REASONING", undefined);
+  vi.stubEnv("LLM_DEADLINE_MS", "25000");
   vi.stubEnv("LLM_MAX_TOKENS", "12000");
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 it.each([json, "\n```json\n" + json + "\n```\n"])(
@@ -50,26 +53,29 @@ it.each([json, "\n```json\n" + json + "\n```\n"])(
   async (content) => {
     create.mockResolvedValue(response(content));
     await expect(summarize(transcript)).resolves.toEqual(result);
-    expect(create).toHaveBeenCalledExactlyOnceWith({
-      model: "test-model",
-      temperature: 0.4,
-      max_tokens: 12000,
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: buildUserMessage(transcript) },
-      ],
-      reasoning: { effort: "low" },
-      provider: { data_collection: "deny", require_parameters: true },
-      usage: { include: true },
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: "meeting_summary",
-          strict: true,
-          schema: toStrictJsonSchema(LlmOutputSchema),
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      {
+        model: "test-model",
+        temperature: 0.4,
+        max_tokens: 12000,
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: buildUserMessage(transcript) },
+        ],
+        reasoning: { effort: "none" },
+        provider: { data_collection: "deny", require_parameters: true },
+        usage: { include: true },
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "meeting_summary",
+            strict: true,
+            schema: toStrictJsonSchema(LlmOutputSchema),
+          },
         },
       },
-    });
+      { signal: expect.any(AbortSignal), timeout: expect.any(Number) },
+    );
   },
 );
 
@@ -270,4 +276,98 @@ it("cleans bullets and discards empty items before validating the summary", asyn
     tasks: [],
   });
   expect(create).toHaveBeenCalledTimes(1);
+});
+
+// Node's native AbortSignal.timeout uses an internal timer outside Vitest's clock.
+function useDeadlineClock() {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(
+      () => controller.abort(new DOMException("Deadline", "TimeoutError")),
+      ms,
+    );
+    return controller.signal;
+  });
+}
+
+it.each([
+  { cause: new APIUserAbortError(), attempt: 1 },
+  { cause: new APIConnectionTimeoutError(), attempt: 1 },
+  { cause: new APIUserAbortError(), attempt: 2 },
+])(
+  "returns a safe 504 when the shared signal aborts attempt $attempt (%#)",
+  async ({ cause, attempt }) => {
+    useDeadlineClock();
+    if (attempt === 2) {
+      create.mockImplementationOnce(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve(response("bad")), 12000),
+          ),
+      );
+    }
+    create.mockImplementation(
+      (_body, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(cause), { once: true });
+        }),
+    );
+    const rejected = expect(summarize(transcript)).rejects.toMatchObject({
+      code: "LLM_UNAVAILABLE",
+      status: 504,
+      message:
+        "Модель не ответила вовремя. Попробуйте ещё раз или сократите текст",
+    });
+    await vi.advanceTimersByTimeAsync(24999);
+    expect(console.error).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await rejected;
+    expect(create).toHaveBeenCalledTimes(attempt);
+    const log = vi.mocked(console.error).mock.calls[0][0];
+    expect(JSON.parse(log)).toMatchObject({
+      code: "LLM_UNAVAILABLE",
+      deadlineExceeded: true,
+      ms: 25000,
+    });
+    expect(log).not.toContain(transcript);
+    expect(log).not.toContain(key);
+  },
+);
+
+it("skips a format retry when less than five seconds remain", async () => {
+  useDeadlineClock();
+  create.mockImplementationOnce(
+    () =>
+      new Promise((resolve) =>
+        setTimeout(() => resolve(response("bad")), 20001),
+      ),
+  );
+  const rejected = expect(summarize(transcript)).rejects.toMatchObject({
+    code: "LLM_BAD_OUTPUT",
+    status: 502,
+  });
+  await vi.advanceTimersByTimeAsync(20001);
+  await rejected;
+  expect(create).toHaveBeenCalledTimes(1);
+});
+
+it("shares the deadline and passes the remaining 5000 ms to the format retry", async () => {
+  useDeadlineClock();
+  create
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve(response("bad")), 20000),
+        ),
+    )
+    .mockResolvedValueOnce(response(json));
+  const pending = summarize(transcript);
+  await vi.advanceTimersByTimeAsync(20000);
+  await expect(pending).resolves.toEqual(result);
+  expect(AbortSignal.timeout).toHaveBeenCalledExactlyOnceWith(25000);
+  const [first, second] = create.mock.calls;
+  expect(first[1].timeout).toBe(25000);
+  expect(second[1].timeout).toBe(5000);
+  expect(second[1].signal).toBe(first[1].signal);
 });

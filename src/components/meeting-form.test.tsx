@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 function setup(maxChars = 50000) {
-  const view = render(<MeetingForm maxChars={maxChars} />);
+  const view = render(<MeetingForm maxChars={maxChars} deadlineMs={25000} />);
   const field = screen.getByRole("textbox", { name: "Текст встречи" });
   const edit = (value: string) =>
     fireEvent.change(field, { target: { value } });
@@ -173,13 +173,34 @@ it("locks immediately, shows progress after 300 ms and cancels on unmount", asyn
   expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
 });
 
-it("times out after 65 seconds", async () => {
+it("shows the server deadline message and keeps the long transcript editable", async () => {
+  const message =
+    "Модель не ответила вовремя. Попробуйте ещё раз или сократите текст";
+  fetchMock.mockResolvedValueOnce(
+    Response.json(
+      { error: { code: "LLM_UNAVAILABLE", message } },
+      { status: 504 },
+    ),
+  );
+  const { field, edit, submit } = setup();
+  const text = "Текст встречи. ".repeat(3181);
+  edit(text);
+  submit();
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(field).toHaveValue(text);
+  expect(field).not.toHaveAttribute("readonly");
+  expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
+});
+
+it("times out after the 25-second deadline plus 10 seconds", async () => {
   vi.useFakeTimers();
   hang();
   const { edit, submit } = setup();
   edit("Текст");
   submit();
-  await act(() => vi.advanceTimersByTimeAsync(65000));
+  await act(() => vi.advanceTimersByTimeAsync(34999));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(1));
   expect(screen.getByRole("alert")).toHaveTextContent("Время ожидания истекло");
 });
 
@@ -476,7 +497,7 @@ it("replaces the shortcut after three seconds and stops the timer on cancellatio
   expect(screen.getByText("Ctrl+Enter")).toBeInTheDocument();
   expect(screen.queryByText(/Прошло/)).not.toBeInTheDocument();
   await act(() => vi.advanceTimersByTimeAsync(1));
-  expect(screen.getByText("Прошло 3 с · обычно 5–15 секунд")).toHaveAttribute(
+  expect(screen.getByText("Прошло 3 с · обычно до 10 секунд")).toHaveAttribute(
     "aria-live",
     "off",
   );
@@ -484,7 +505,7 @@ it("replaces the shortcut after three seconds and stops the timer on cancellatio
   expect(screen.getByText("Готовим резюме…")).toBeInTheDocument();
   await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(
-    screen.getByText("Прошло 4 с · обычно 5–15 секунд"),
+    screen.getByText("Прошло 4 с · обычно до 10 секунд"),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByText("Отменить"));
   await act(() => vi.advanceTimersByTimeAsync(6000));
