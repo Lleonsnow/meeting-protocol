@@ -58,7 +58,8 @@ it("includes agreed actions without an owner and excludes unaccepted ideas", () 
 it("merges updates, filters unagreed work and uses single-utterance sources", () => {
   for (const rule of [
     "1–6 items",
-    "1–2 items",
+    "only a few utterances, return exactly 1–2 items",
+    "never add a third item",
     "key themes",
     "deferred owner",
     "One commitment = one task",
