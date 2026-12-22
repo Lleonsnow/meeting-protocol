@@ -1,0 +1,123 @@
+import "server-only";
+
+import {
+  APIConnectionError,
+  APIConnectionTimeoutError,
+  APIError,
+  RateLimitError,
+} from "openai";
+import type { ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
+import { z } from "zod";
+import { getEnv } from "../env";
+import { AppError } from "../errors";
+import { MeetingSummarySchema, type MeetingSummary } from "../schemas";
+import { getClient, type OpenRouterExtras } from "./client";
+import { buildUserMessage, SYSTEM_PROMPT } from "./prompt";
+
+function mapError(cause: unknown) {
+  if (cause instanceof AppError) return cause;
+  if (cause instanceof RateLimitError)
+    return new AppError("LLM_RATE_LIMITED", { cause });
+  if (
+    cause instanceof APIConnectionTimeoutError ||
+    cause instanceof APIConnectionError
+  )
+    return new AppError("LLM_UNAVAILABLE", { cause });
+  if (
+    cause instanceof APIError &&
+    (cause.status === 402 ||
+      (cause.status !== undefined && cause.status >= 500 && cause.status < 600))
+  )
+    return new AppError("LLM_UNAVAILABLE", { cause });
+  return new AppError("INTERNAL", { cause });
+}
+
+function parseContent(content: string) {
+  const json = content.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  const parsed = MeetingSummarySchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+const usageSchema = z.object({
+  prompt_tokens: z.number().optional(),
+  completion_tokens: z.number().optional(),
+  total_tokens: z.number().optional(),
+  cost: z.number().optional(),
+});
+
+const finishReasonSchema = z.enum([
+  "stop",
+  "length",
+  "content_filter",
+  "error",
+  "tool_calls",
+  "function_call",
+]);
+
+export async function summarize(
+  transcript: string,
+  onCost?: (cost: number | undefined) => void,
+): Promise<MeetingSummary> {
+  try {
+    const env = getEnv();
+    const client = getClient();
+    const body: ChatCompletionCreateParamsNonStreaming & OpenRouterExtras = {
+      model: env.LLM_MODEL,
+      temperature: env.LLM_TEMPERATURE,
+      max_tokens: 4000,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: buildUserMessage(transcript) },
+      ],
+      response_format: { type: "json_object" },
+      reasoning: { effort: env.LLM_REASONING },
+      provider: { data_collection: "deny" },
+      usage: { include: true },
+    };
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const start = Date.now();
+      const response = await client.chat.completions.create(body);
+      const choice = response.choices?.[0];
+      const finishReason =
+        finishReasonSchema.safeParse(choice?.finish_reason).data ?? null;
+      const usage = usageSchema.safeParse(response.usage).data ?? null;
+      console.info(
+        JSON.stringify({
+          event: "summarize",
+          model: body.model,
+          chars: transcript.length,
+          ms: Date.now() - start,
+          finishReason,
+          usage,
+          attempt,
+        }),
+      );
+      onCost?.(usage?.cost);
+      if (finishReason !== "stop") throw new AppError("LLM_BAD_OUTPUT");
+      const content = choice?.message?.content?.trim();
+      if (!content) throw new AppError("LLM_BAD_OUTPUT");
+      const result = parseContent(content);
+      if (result) return result;
+    }
+    throw new AppError("LLM_BAD_OUTPUT");
+  } catch (cause) {
+    const error = mapError(cause);
+    console.error(
+      JSON.stringify({
+        event: "summarize",
+        code: error.code,
+        status: error.status,
+        causeName: cause instanceof Error ? cause.name : undefined,
+        upstreamStatus: cause instanceof APIError ? cause.status : undefined,
+      }),
+    );
+    throw error;
+  }
+}
