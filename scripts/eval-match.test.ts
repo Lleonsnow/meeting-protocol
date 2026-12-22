@@ -8,7 +8,7 @@ const task = {
   dueDate: "в пятницу",
   sources: ["готово"],
 };
-const result = { summary: "Подготовка", tasks: [task] };
+const result = { summary: ["Подготовка"], tasks: [task] };
 const rule = { match: "ОТЗЫВ", assignee: "^лена$", due: "пятниц" };
 const expected: EvalCase["expect"] = {
   tasks: [rule],
@@ -74,4 +74,21 @@ it("uses distinct matches even with overlapping patterns", () => {
       0,
     ),
   ).toEqual([]);
+});
+
+it("checks each summary item and enforces the optional item limit", () => {
+  const output = { ...result, summary: ["Итог.", "Подготовка."] };
+  expect(
+    matchExpectations(output, { ...expected, maxSummaryItems: 2 }, 0),
+  ).toEqual([]);
+  expect(
+    matchExpectations(
+      output,
+      { ...expected, maxSummaryItems: 1, forbidInSummary: ["^подготов"] },
+      0,
+    ),
+  ).toEqual([
+    "Пунктов в резюме: 2, максимум: 1",
+    "Запрещённое совпадение в резюме: /^подготов/",
+  ]);
 });

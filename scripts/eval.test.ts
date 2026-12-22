@@ -43,7 +43,7 @@ it("defaults to three runs, bounds concurrency and sums both attempts", async ()
     active--;
     onAttempt?.({ cost: 0.0001, sourcesDropped: 0 });
     onAttempt?.({ cost: 0.0002, sourcesDropped: 0 });
-    return { summary: "Итог", tasks: [] };
+    return { summary: ["Итог"], tasks: [] };
   });
   expect(await runEval(["--case", "no-tasks", "--concurrency", "2"])).toBe(0);
   expect(peak).toBe(2);
@@ -62,7 +62,7 @@ it("fails if any run loses sources or errors, without exposing error details", a
   vi.mocked(summarize)
     .mockImplementationOnce(async (_, onAttempt) => {
       onAttempt?.({ cost: undefined, sourcesDropped: 1 });
-      return { summary: "Итог", tasks: [] };
+      return { summary: ["Итог"], tasks: [] };
     })
     .mockRejectedValueOnce(new Error("secret"));
   expect(await runEval(["--case", "noise", "--runs", "2"])).toBe(1);

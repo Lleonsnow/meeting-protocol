@@ -35,8 +35,16 @@ export function matchExpectations(
     failures.push(
       `Задач: ${tasks.length}, ожидается ${expected.minTasks}–${expected.maxTasks}`,
     );
+  if (
+    expected.maxSummaryItems !== undefined &&
+    summary.length > expected.maxSummaryItems
+  )
+    failures.push(
+      `Пунктов в резюме: ${summary.length}, максимум: ${expected.maxSummaryItems}`,
+    );
   for (const pattern of expected.forbidInSummary ?? []) {
-    if (new RegExp(pattern, "iu").test(summary))
+    const re = new RegExp(pattern, "iu");
+    if (summary.some((item) => re.test(item)))
       failures.push(`Запрещённое совпадение в резюме: /${pattern}/`);
   }
   for (const pattern of expected.forbid) {

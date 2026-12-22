@@ -15,6 +15,7 @@
       }
     ],
     "forbid": [],
+    "maxSummaryItems": 2,
     "minTasks": 2,
     "maxTasks": 2
   }

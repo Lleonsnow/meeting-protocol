@@ -4,6 +4,7 @@
   "expect": {
     "tasks": [],
     "forbid": [],
+    "maxSummaryItems": 2,
     "minTasks": 0,
     "maxTasks": 0
   }

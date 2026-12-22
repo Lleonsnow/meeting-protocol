@@ -37,6 +37,7 @@ export const EvalCaseSchema = z.strictObject({
       ),
       forbid: z.array(pattern),
       forbidInSummary: z.array(pattern).optional(),
+      maxSummaryItems: z.int().min(1).max(6).optional(),
       minTasks: z.int().nonnegative(),
       maxTasks: z.int().nonnegative(),
     })
