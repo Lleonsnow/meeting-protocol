@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { toast } from "sonner";
+import { Toaster, toast } from "sonner";
 import { SAMPLE_TRANSCRIPT } from "@/lib/sample-transcript";
 import { errors } from "@/lib/errors";
 import { toMarkdown } from "@/lib/to-markdown";
@@ -102,7 +102,7 @@ it("times out after 65 seconds", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("Время ожидания истекло");
 });
 
-it("submits by keyboard, focuses the result and shows only known task details", async () => {
+it("submits by keyboard, focuses the result and marks missing details and reveals each source", async () => {
   fetchMock.mockResolvedValue(Response.json(result));
   const { field, edit } = setup();
   edit("  Текст  ");
@@ -123,8 +123,13 @@ it("submits by keyboard, focuses the result and shows only known task details", 
   expect(within(first).getByText("Аня")).toBeVisible();
   expect(within(first).getByText("Срок: завтра")).toBeVisible();
   expect(first.querySelectorAll('[data-slot="badge"]')).toHaveLength(2);
-  expect(second.querySelector('[data-slot="badge"]')).toBeNull();
-  fireEvent.click(within(first).getByText("Источник"));
+  expect(within(second).getByText("Ответственный не назначен")).toHaveClass(
+    "border-dashed",
+  );
+  expect(within(second).getByText("Срок не указан")).toHaveClass(
+    "border-dashed",
+  );
+  fireEvent.click(within(first).getByText("Источники · 2"));
   for (const source of result.tasks[0].sources) {
     expect(within(first).getByText(source)).toBeVisible();
   }
@@ -252,25 +257,123 @@ it("inserts the shared sample without browser storage", () => {
   expect(field).toHaveValue(SAMPLE_TRANSCRIPT);
 });
 
-it("keeps the previous result while editing until the next submission", async () => {
+const staleMessage = "Текст изменён — резюме относится к предыдущей версии";
+const copyButton = () =>
+  screen.getByRole("button", { name: "Скопировать как Markdown" });
+const refresh = () => screen.getByRole("button", { name: "Обновить резюме" });
+
+it("only allows copying when the trimmed text matches the submitted snapshot", async () => {
   fetchMock
     .mockResolvedValueOnce(Response.json(result))
     .mockResolvedValueOnce(Response.json({ ...result, summary: "Новый итог" }));
-  const { edit, submit } = setup();
-  edit("Исходный текст");
+  const { edit, submit } = setup(12);
+  edit("  Текст  ");
   submit();
   await screen.findByText(result.summary);
+  expect(copyButton()).toBeEnabled();
   edit("Правка");
-  expect(screen.getByText(result.summary)).toBeVisible();
-  expect(
-    screen.getByText(
-      "Текст изменён — нажмите «Сделать резюме», чтобы обновить",
-    ),
-  ).toBeVisible();
-  edit("Исходный текст");
-  expect(screen.queryByText(/Текст изменён/)).not.toBeInTheDocument();
-  edit("Правка");
-  submit();
+  const block = screen.getByRole("group", { description: staleMessage });
+  expect(block).toHaveClass("opacity-65");
+  expect(copyButton()).toBeDisabled();
+  expect(copyButton()).toHaveAccessibleDescription("Сначала обновите резюме");
+  expect(copyButton()).toHaveAttribute("title", "Сначала обновите резюме");
+  edit("   ");
+  expect(refresh()).toBeDisabled();
+  edit("x".repeat(13));
+  expect(refresh()).toBeDisabled();
+  edit("Текст\n");
+  expect(screen.queryByText(staleMessage)).not.toBeInTheDocument();
+  expect(block).not.toHaveClass("opacity-65");
+  expect(copyButton()).toBeEnabled();
+  edit("  Правка ");
+  fireEvent.click(refresh());
   expect(await screen.findByText("Новый итог")).toBeVisible();
-  expect(screen.queryByText(result.summary)).not.toBeInTheDocument();
+  expect(fetchMock.mock.calls[1][1]?.body).toBe(
+    JSON.stringify({ transcript: "Правка" }),
+  );
+  expect(copyButton()).toBeEnabled();
+});
+
+it("restores stale results on cancel and ignores a late response during the next request", async () => {
+  let resolveFirst: (value: Response) => void;
+  let resolveNext: (value: Response) => void;
+  fetchMock
+    .mockResolvedValueOnce(Response.json(result))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveNext = resolve;
+        }),
+    );
+  const { field, edit, button, submit } = setup();
+  edit("А");
+  submit();
+  await screen.findByText(result.summary);
+  edit("Б");
+  fireEvent.click(refresh());
+  fireEvent.click(screen.getByText("Отменить"));
+  expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(true);
+  expect(button).toHaveFocus();
+  expect(field).toHaveValue("Б");
+  expect(screen.getByText(result.summary)).toBeVisible();
+  expect(copyButton()).toBeDisabled();
+  submit();
+  await act(async () => {
+    resolveFirst(Response.json({ ...result, summary: "Поздний ответ" }));
+  });
+  expect(button).toBeDisabled();
+  expect(screen.queryByText("Поздний ответ")).not.toBeInTheDocument();
+  await act(async () => {
+    resolveNext(Response.json({ ...result, summary: "Актуальный ответ" }));
+  });
+  expect(screen.getByText("Актуальный ответ")).toBeVisible();
+  expect(copyButton()).toBeEnabled();
+});
+
+it("cancels from the page with Escape and returns to idle", async () => {
+  hang();
+  const { field, edit, submit, button } = setup();
+  edit("Черновик");
+  submit();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(field).toHaveValue("Черновик");
+  expect(button).toHaveFocus();
+  expect(screen.getByText("Здесь появятся резюме и задачи")).toBeVisible();
+});
+
+it("undoes clearing a stale result including its original snapshot", async () => {
+  render(<Toaster />);
+  fetchMock.mockResolvedValueOnce(Response.json(result));
+  const { field, edit, submit } = setup();
+  edit("Первая версия");
+  submit();
+  await screen.findByText(result.summary);
+  edit("Вторая версия");
+  fireEvent.click(screen.getByText("Очистить"));
+  expect(field).toHaveValue("");
+  fireEvent.click(await screen.findByRole("button", { name: "Вернуть" }));
+  expect(field).toHaveValue("Вторая версия");
+  expect(screen.getByText(result.summary)).toBeVisible();
+  expect(copyButton()).toBeDisabled();
+  edit("Первая версия");
+  expect(copyButton()).toBeEnabled();
+});
+
+it("offers undo only when the sample replaces text", async () => {
+  render(<Toaster />);
+  const { edit, field } = setup();
+  fireEvent.click(screen.getByText("Вставить пример"));
+  expect(screen.queryByText("Вернуть")).not.toBeInTheDocument();
+  edit("Моя встреча");
+  fireEvent.click(screen.getByText("Вставить пример"));
+  expect(field).toHaveValue(SAMPLE_TRANSCRIPT);
+  fireEvent.click(await screen.findByRole("button", { name: "Вернуть" }));
+  expect(field).toHaveValue("Моя встреча");
 });

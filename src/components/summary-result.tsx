@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import type { Ref } from "react";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import type { MeetingSummary } from "@/lib/schemas";
@@ -7,18 +7,16 @@ import { toMarkdown } from "@/lib/to-markdown";
 import { TaskList } from "./task-list";
 import { Button } from "./ui/button";
 
-export function SummaryResult({ result }: { result: MeetingSummary }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-    const desktop = window.matchMedia?.("(min-width: 1024px)").matches;
-    heading.current?.scrollIntoView?.({
-      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-      block: desktop ? "nearest" : "start",
-    });
-  }, []);
+export function SummaryResult({
+  result,
+  isStale,
+  heading,
+}: {
+  result: MeetingSummary;
+  isStale: boolean;
+  heading: Ref<HTMLHeadingElement>;
+}) {
+  const hint = isStale ? "Сначала обновите резюме" : undefined;
 
   async function copy() {
     try {
@@ -33,7 +31,11 @@ export function SummaryResult({ result }: { result: MeetingSummary }) {
   const assigned = tasks.filter((task) => task.assignee).length;
   const dated = tasks.filter((task) => task.dueDate).length;
   return (
-    <div className="result space-y-7 wrap-anywhere">
+    <div
+      role="group"
+      aria-describedby={isStale ? "stale-notice" : undefined}
+      className={`result space-y-7 wrap-anywhere transition-opacity ${isStale ? "result-stale opacity-65" : ""}`}
+    >
       <section className="bg-card rounded-2xl border p-5 shadow-xs sm:p-6">
         <div className="flex items-center justify-between gap-2">
           <h2
@@ -47,8 +49,10 @@ export function SummaryResult({ result }: { result: MeetingSummary }) {
             type="button"
             variant="outline"
             aria-label="Скопировать как Markdown"
-            title="Скопировать как Markdown"
-            className="min-w-10 px-2 text-sm sm:px-3"
+            disabled={isStale}
+            aria-description={hint}
+            title={hint ?? "Скопировать как Markdown"}
+            className="min-w-10 px-2 text-sm disabled:pointer-events-auto sm:px-3"
             onClick={copy}
           >
             <Copy aria-hidden />

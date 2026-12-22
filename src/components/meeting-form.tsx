@@ -1,9 +1,11 @@
 "use client";
 
+import { toast } from "sonner";
 import { useEffect, useReducer, useRef } from "react";
 import {
   ArrowRight,
   CircleAlert,
+  Info,
   LoaderCircle,
   RotateCcw,
   Trash2,
@@ -21,16 +23,19 @@ import { Textarea } from "./ui/textarea";
 
 const draftKey = "meeting-summarizer:draft";
 
+type Success = { status: "success"; result: MeetingSummary; submitted: string };
 type Status =
   | { status: "idle" }
-  | { status: "loading" }
-  | { status: "success"; result: MeetingSummary; submitted: string }
+  | { status: "loading"; previous?: Success }
+  | Success
   | { status: "error"; code: ErrorCode; message: string };
 
 type FormState = Status & { transcript: string; shortcut: string };
 type Action =
   | Status
   | { type: "restore"; transcript: string; shortcut: string }
+  | { type: "cancel" }
+  | { type: "undo"; snapshot: FormState }
   | { type: "clear" }
   | { type: "edit"; transcript: string };
 
@@ -41,6 +46,15 @@ function reducer(state: FormState, action: Action): FormState {
       shortcut: state.shortcut,
       ...action,
     };
+  if (action.type === "cancel") {
+    if (state.status !== "loading") return state;
+    return {
+      transcript: state.transcript,
+      shortcut: state.shortcut,
+      ...(state.previous ?? { status: "idle" }),
+    };
+  }
+  if (action.type === "undo") return action.snapshot;
   if (action.type === "clear")
     return { status: "idle", shortcut: state.shortcut, transcript: "" };
   if (action.type === "restore")
@@ -80,9 +94,14 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
     shortcut: "",
   });
   const field = useRef<HTMLTextAreaElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusTarget = useRef<"submit" | "result" | null>(null);
   const pending = useRef<AbortController | null>(null);
   const { transcript, shortcut, status } = state;
   const loading = status === "loading";
+  const text = transcript.trim();
+  const isStale = status === "success" && text !== state.submitted;
   const tooLong = transcript.length > maxChars;
   const empty = status === "error" && state.code === "EMPTY_TRANSCRIPT";
   const hint = tooLong
@@ -118,9 +137,44 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
     return () => clearTimeout(timer);
   }, [transcript, shortcut]);
 
+  useEffect(() => {
+    if (focusTarget.current === "submit") submitButton.current?.focus();
+    if (focusTarget.current === "result") {
+      heading.current?.focus({ preventScroll: true });
+      const desktop = window.matchMedia?.("(min-width: 1024px)").matches;
+      heading.current?.scrollIntoView?.({
+        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+          .matches
+          ? "instant"
+          : "smooth",
+        block: desktop ? "nearest" : "start",
+      });
+    }
+    focusTarget.current = null;
+  }, [status]);
+
+  function cancel() {
+    const controller = pending.current;
+    if (!controller) return;
+    pending.current = null;
+    controller.abort();
+    focusTarget.current = "submit";
+    dispatch({ type: "cancel" });
+    toast("Запрос отменён");
+  }
+
+  useEffect(() => {
+    if (!loading) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") cancel();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [loading]);
+
   async function submit() {
     if (pending.current || loading || tooLong) return;
-    const text = transcript.trim();
+
     if (!text) {
       dispatch({
         status: "error",
@@ -132,19 +186,50 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
     }
     const controller = new AbortController();
     pending.current = controller;
-    dispatch({ status: "loading" });
+    toast.dismiss("undo-transcript");
+    dispatch({
+      status: "loading",
+      previous:
+        status === "success"
+          ? { status, result: state.result, submitted: state.submitted }
+          : undefined,
+    });
     const result = await requestSummary(text, controller.signal);
+    if (pending.current !== controller || controller.signal.aborted) return;
     pending.current = null;
-    if (controller.signal.aborted) return;
+    if (!("error" in result)) focusTarget.current = "result";
     dispatch(
       "error" in result
         ? { status: "error", ...result.error }
-        : { status: "success", result, submitted: transcript },
+        : { status: "success", result, submitted: text },
     );
   }
 
-  function insertExample() {
-    dispatch({ type: "edit", transcript: SAMPLE_TRANSCRIPT });
+  function replaceText(action: "clear" | "example") {
+    const clear = action === "clear";
+    if (transcript) {
+      toast(clear ? "Текст очищен" : "Пример вставлен", {
+        id: "undo-transcript",
+        duration: 6000,
+        action: {
+          label: "Вернуть",
+          onClick: () => {
+            if (pending.current) return;
+            dispatch(
+              clear
+                ? { type: "undo", snapshot: state }
+                : { type: "edit", transcript },
+            );
+            field.current?.focus();
+          },
+        },
+      });
+    }
+    dispatch(
+      clear
+        ? { type: "clear" }
+        : { type: "edit", transcript: SAMPLE_TRANSCRIPT },
+    );
     field.current?.focus();
   }
 
@@ -171,10 +256,7 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
               variant="ghost"
               className="text-muted-foreground px-2"
               disabled={loading || (!transcript && status === "idle")}
-              onClick={() => {
-                dispatch({ type: "clear" });
-                field.current?.focus();
-              }}
+              onClick={() => replaceText("clear")}
             >
               <Trash2 aria-hidden />
               Очистить
@@ -182,7 +264,7 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
           </div>
         </div>
         <div
-          className={`bg-card focus-within:ring-ring focus-within:ring-offset-background rounded-xl border shadow-xs focus-within:ring-2 focus-within:ring-offset-2 ${hint ? "border-destructive" : "border-input"}`}
+          className={`bg-card focus-within:ring-ring focus-within:ring-offset-background overflow-hidden rounded-xl border shadow-xs focus-within:ring-2 focus-within:ring-offset-2 ${hint ? "border-destructive" : "border-input"}`}
         >
           <Textarea
             id="transcript"
@@ -213,7 +295,7 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
                 type="button"
                 variant="ghost"
                 className="text-primary mr-auto px-2 text-sm"
-                onClick={insertExample}
+                onClick={() => replaceText("example")}
                 disabled={loading}
               >
                 <FileText aria-hidden />
@@ -235,23 +317,36 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
             </p>
           )}
         </div>
-        <Button
-          type="submit"
-          className="hover:bg-primary/95 mt-5 h-13 w-full gap-2 rounded-xl text-base"
-          disabled={loading || tooLong}
-        >
-          {loading ? (
-            <>
-              <LoaderCircle aria-hidden className="animate-spin" />
-              Анализируем встречу…
-            </>
-          ) : (
-            <>
-              Сделать резюме
-              <ArrowRight aria-hidden className="size-5!" />
-            </>
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+          <Button
+            ref={submitButton}
+            type="submit"
+            className="hover:bg-primary/95 h-13 w-full gap-2 rounded-xl text-base sm:w-auto sm:flex-1"
+            disabled={loading || tooLong}
+          >
+            {loading ? (
+              <>
+                <LoaderCircle aria-hidden className="animate-spin" />
+                Анализируем встречу…
+              </>
+            ) : (
+              <>
+                Сделать резюме
+                <ArrowRight aria-hidden className="size-5!" />
+              </>
+            )}
+          </Button>
+          {loading && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-13 w-full rounded-xl px-4 sm:w-auto"
+              onClick={cancel}
+            >
+              Отменить
+            </Button>
           )}
-        </Button>
+        </div>
         <div className="text-muted-foreground mt-3 hidden min-h-5 text-center text-sm sm:block">
           <kbd>{shortcut}</kbd>
         </div>
@@ -292,14 +387,33 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
           )}
         </div>
         <div aria-busy={loading}>
-          {preview && <ResultPreview onExample={insertExample} />}
-          {loading && <ResultSkeleton />}
-          {status === "success" && transcript !== state.submitted && (
-            <p role="status" className="text-muted-foreground mb-4 text-sm">
-              Текст изменён — нажмите «Сделать резюме», чтобы обновить
-            </p>
+          {preview && (
+            <ResultPreview onExample={() => replaceText("example")} />
           )}
-          {status === "success" && <SummaryResult result={state.result} />}
+          {loading && <ResultSkeleton />}
+          {isStale && (
+            <div className="bg-card mb-4 flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm">
+              <Info aria-hidden className="text-primary size-5" />
+              <p id="stale-notice" role="status" className="min-w-40 flex-1">
+                Текст изменён — резюме относится к предыдущей версии
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={submit}
+                disabled={!text || tooLong}
+              >
+                Обновить резюме
+              </Button>
+            </div>
+          )}
+          {status === "success" && (
+            <SummaryResult
+              heading={heading}
+              result={state.result}
+              isStale={isStale}
+            />
+          )}
         </div>
       </section>
     </div>
