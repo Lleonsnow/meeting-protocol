@@ -1,0 +1,10 @@
+{
+  "name": "no-tasks",
+  "transcript": "evals/transcripts/no-tasks.txt",
+  "expect": {
+    "tasks": [],
+    "forbid": [],
+    "minTasks": 0,
+    "maxTasks": 0
+  }
+}

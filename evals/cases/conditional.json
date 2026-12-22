@@ -1,0 +1,21 @@
+{
+  "name": "conditional",
+  "transcript": "evals/transcripts/conditional.txt",
+  "expect": {
+    "tasks": [
+      {
+        "match": "памятк",
+        "assignee": "^Оля$",
+        "due": "пятниц"
+      },
+      {
+        "match": "таблич",
+        "assignee": null,
+        "due": "absent"
+      }
+    ],
+    "forbid": [],
+    "minTasks": 2,
+    "maxTasks": 2
+  }
+}

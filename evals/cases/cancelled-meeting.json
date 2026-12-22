@@ -1,0 +1,10 @@
+{
+  "name": "cancelled-meeting",
+  "transcript": "evals/transcripts/cancelled-meeting.txt",
+  "expect": {
+    "tasks": [],
+    "forbid": [],
+    "minTasks": 0,
+    "maxTasks": 0
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "tz-example",
+  "transcript": "evals/transcripts/tz-example.txt",
+  "expect": {
+    "tasks": [
+      {
+        "match": "макет",
+        "assignee": "^Аня$",
+        "due": "absent"
+      },
+      {
+        "match": "форм",
+        "assignee": "^Борис$",
+        "due": "absent"
+      }
+    ],
+    "forbid": [],
+    "minTasks": 2,
+    "maxTasks": 2
+  }
+}

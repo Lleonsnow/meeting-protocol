@@ -13,7 +13,8 @@
     "e2e": "playwright test",
     "presmoke": "node -e \"if (!require('node:fs').existsSync('.env.local')) { console.error('Нет файла .env.local. Скопируйте .env.example в .env.local и задайте LLM_API_KEY.'); process.exit(1) }\"",
     "smoke": "tsx --env-file=.env.local --conditions=react-server scripts/smoke.ts",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "eval": "tsx --env-file=.env.local --conditions=react-server scripts/eval.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

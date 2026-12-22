@@ -1,0 +1,31 @@
+{
+  "name": "sample",
+  "transcript": "src/lib/sample-transcript.ts",
+  "expect": {
+    "tasks": [
+      {
+        "match": "макет",
+        "assignee": "^Лена$",
+        "due": "present"
+      },
+      {
+        "match": "выгруз|журнал",
+        "assignee": "^Арт[её]м$",
+        "due": "absent"
+      },
+      {
+        "match": "доступ|прав[ао] просмотр",
+        "assignee": "^Илья$",
+        "due": "absent"
+      },
+      {
+        "match": "документац",
+        "assignee": null,
+        "due": "absent"
+      }
+    ],
+    "forbid": [],
+    "minTasks": 4,
+    "maxTasks": 5
+  }
+}

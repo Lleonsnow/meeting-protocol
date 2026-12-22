@@ -1,0 +1,26 @@
+{
+  "name": "qa-bug01",
+  "transcript": "evals/transcripts/qa-bug01.txt",
+  "expect": {
+    "tasks": [
+      {
+        "match": "график|слайд|презентац",
+        "assignee": "^Маша$",
+        "due": "четверг"
+      },
+      {
+        "match": "доступ",
+        "assignee": "^Никита$",
+        "due": "сред"
+      },
+      {
+        "match": "перевод",
+        "assignee": null,
+        "due": "absent"
+      }
+    ],
+    "forbid": ["оплат", "письм", "выгруз", "тест"],
+    "minTasks": 3,
+    "maxTasks": 3
+  }
+}
