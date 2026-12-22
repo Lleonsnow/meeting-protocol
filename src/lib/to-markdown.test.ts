@@ -10,7 +10,7 @@ const task = {
 };
 const heading = "## Резюме встречи\nДоговорились о выпуске.\n\n## Задачи\n";
 
-it("formats tasks and skips absent details", () => {
+it("marks a missing owner and omits absent deadlines", () => {
   expect(
     toMarkdown({
       summary,
@@ -26,7 +26,7 @@ it("formats tasks and skips absent details", () => {
     }),
   ).toBe(
     heading +
-      "- Подготовить макет — Аня, срок: завтра до обеда\n- Обновить документацию",
+      "- Подготовить макет — Аня, срок: завтра до обеда\n- Обновить документацию — ответственный не назначен",
   );
 });
 it("handles an owner or a deadline alone", () => {
@@ -40,7 +40,7 @@ it("handles an owner or a deadline alone", () => {
     }),
   ).toBe(
     heading +
-      "- Подготовить макет — Аня\n- Подготовить макет — срок: завтра до обеда",
+      "- Подготовить макет — Аня\n- Подготовить макет — ответственный не назначен, срок: завтра до обеда",
   );
 });
 it("explains an empty task list", () => {
