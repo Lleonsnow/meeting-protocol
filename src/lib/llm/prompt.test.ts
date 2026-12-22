@@ -13,7 +13,7 @@ it("requires explicit owners and deadlines and allows no tasks", () => {
 
 it("keeps the release date separate from both tasks in the original example", () => {
   const transcript = readFileSync(
-    "src/lib/llm/__fixtures__/tz-example.txt",
+    "evals/transcripts/tz-example.txt",
     "utf8",
   ).trim();
   expect(SYSTEM_PROMPT).toContain(transcript);

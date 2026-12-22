@@ -10,7 +10,7 @@ async function main() {
     const transcript =
       file === "sample-transcript"
         ? SAMPLE_TRANSCRIPT
-        : await readFile(`src/lib/llm/__fixtures__/${file}`, "utf8");
+        : await readFile(`evals/transcripts/${file}`, "utf8");
     const start = Date.now();
     let cost: number | undefined = 0;
     try {
