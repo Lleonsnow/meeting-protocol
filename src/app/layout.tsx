@@ -21,7 +21,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="ru" className={`${onest.variable} ${lora.variable}`}>
+    <html
+      lang="ru"
+      data-scroll-behavior="smooth"
+      className={`thin-scroll ${onest.variable} ${lora.variable}`}
+    >
       <body>
         {children}
         <Toaster />

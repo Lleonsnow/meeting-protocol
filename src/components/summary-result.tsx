@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { memo, type Ref } from "react";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import type { MeetingSummary } from "@/lib/schemas";
@@ -7,7 +7,7 @@ import { toMarkdown } from "@/lib/to-markdown";
 import { TaskList } from "./task-list";
 import { Button } from "./ui/button";
 
-export function SummaryResult({
+export const SummaryResult = memo(function SummaryResult({
   result,
   isStale,
   heading,
@@ -37,7 +37,7 @@ export function SummaryResult({
       className={`result space-y-7 wrap-anywhere transition-opacity ${isStale ? "result-stale opacity-65" : ""}`}
     >
       <section className="bg-card rounded-2xl border p-5 shadow-xs sm:p-6">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 max-md:flex-col max-md:items-start">
           <h2
             ref={heading}
             tabIndex={-1}
@@ -52,11 +52,11 @@ export function SummaryResult({
             disabled={isStale}
             aria-description={hint}
             title={hint ?? "Скопировать как Markdown"}
-            className="min-w-10 px-2 text-sm disabled:pointer-events-auto sm:px-3"
+            className="min-w-10 px-2 text-sm max-md:w-full sm:px-3"
             onClick={copy}
           >
             <Copy aria-hidden />
-            <span className="hidden sm:inline">Скопировать как Markdown</span>
+            <span>Скопировать как Markdown</span>
           </Button>
         </div>
         <p className="text-muted-foreground mt-2 text-[13px] leading-6 sm:text-sm">
@@ -80,4 +80,4 @@ export function SummaryResult({
       </section>
     </div>
   );
-}
+});

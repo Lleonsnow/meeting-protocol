@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   CalendarClock,
   CalendarX2,
@@ -12,7 +13,7 @@ import { Card, CardContent } from "./ui/card";
 const missingChip =
   "h-auto max-w-full gap-1.5 rounded-full border-dashed border-input px-3 py-1 text-sm whitespace-normal text-muted-foreground";
 
-export function TaskList({ tasks }: { tasks: Task[] }) {
+export const TaskList = memo(function TaskList({ tasks }: { tasks: Task[] }) {
   if (!tasks.length)
     return (
       <div className="bg-card flex items-center gap-3 rounded-xl border p-6">
@@ -100,4 +101,4 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
       ))}
     </ol>
   );
-}
+});

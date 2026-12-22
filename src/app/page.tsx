@@ -6,7 +6,7 @@ import { description } from "@/lib/site";
 
 export default function Home() {
   return (
-    <div className="mx-auto max-w-[1240px] px-5 sm:px-9 lg:px-12">
+    <div className="workspace mx-auto max-w-[1240px] px-5 sm:px-9 lg:px-12">
       <header className="border-b pt-8 pb-6 sm:pt-12 sm:pb-8">
         <h1 className="flex items-center gap-3 font-serif text-4xl font-semibold tracking-tight sm:text-[44px]">
           <ProtocolMark />

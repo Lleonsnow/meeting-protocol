@@ -1,5 +1,6 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import {
   CircleCheckIcon,
@@ -9,10 +10,26 @@ import {
   Loader2Icon,
 } from "lucide-react";
 
+const mobileQuery = "(width < 768px)";
+
+function subscribe(onChange: () => void) {
+  const media = window.matchMedia(mobileQuery);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
 const Toaster = ({ ...props }: ToasterProps) => {
+  const mobile = useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(mobileQuery).matches,
+    () => false,
+  );
+
   return (
     <Sonner
       theme="system"
+      position={mobile ? "top-center" : "bottom-center"}
+      offset={{ bottom: 64 }}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon className="size-4" />,

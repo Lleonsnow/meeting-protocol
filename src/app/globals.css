@@ -131,28 +131,118 @@
   --primary-foreground: var(--card);
 }
 
-@supports not selector(::-webkit-scrollbar) {
-  #transcript {
-    margin-top: 12px;
-    padding-top: 4px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) transparent;
+@media (min-width: 64rem) {
+  .workspace {
+    --header-height: 10.5rem;
+    --panel-height: max(18rem, calc(100dvh - var(--header-height) - 5rem));
+  }
+  .workspace > header {
+    min-height: var(--header-height);
   }
 }
 
-#transcript::-webkit-scrollbar {
-  width: 10px;
+button,
+summary,
+[data-sonner-toast][data-styled="true"] button[data-button] {
+  transition-property:
+    color, background-color, border-color, box-shadow, transform;
+  transition-duration: 140ms;
+  transition-timing-function: ease-out;
 }
-#transcript::-webkit-scrollbar-track {
-  background: transparent;
-  margin-block: 10px;
+
+button:disabled {
+  cursor: not-allowed;
 }
-#transcript::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background-color: var(--scrollbar-thumb);
-  background-clip: padding-box;
+
+[data-sonner-toast][data-styled="true"] button[data-button] {
+  min-height: 40px;
+  padding-inline: 12px;
 }
-#transcript::-webkit-scrollbar-thumb:hover {
-  background-color: var(--scrollbar-thumb-hover);
+[data-sonner-toast][data-styled="true"] button[data-button]:enabled:hover {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+[data-sonner-toast][data-styled="true"] button[data-button]:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+@media (width < 48rem) {
+  button,
+  summary,
+  [data-sonner-toast][data-styled="true"] button[data-button] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:enabled:active,
+  summary:active {
+    transform: translateY(1px);
+  }
+  .thin-scroll {
+    scroll-behavior: smooth;
+  }
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+@layer utilities {
+  .thin-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  /* Chromium ignores scrollbar pseudo-elements with non-auto standard values. */
+  @supports selector(::-webkit-scrollbar) {
+    .thin-scroll {
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+    }
+    .thin-scroll::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    textarea.thin-scroll::-webkit-scrollbar-track {
+      margin-block: 10px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 999px;
+      background-color: var(--scrollbar-thumb);
+      background-clip: padding-box;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scrollbar-thumb-hover);
+    }
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  textarea.thin-scroll {
+    margin-top: 12px;
+    padding-top: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .retry-highlight::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: var(--radius-xl);
+    box-shadow: inset 0 0 0 2px var(--destructive);
+    animation: retry-highlight 600ms ease-out forwards;
+  }
+}
+
+@keyframes retry-highlight {
+  to {
+    opacity: 0;
+  }
 }

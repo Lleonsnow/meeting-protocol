@@ -1,7 +1,7 @@
 "use client";
 
 import { toast } from "sonner";
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import {
   ArrowRight,
   CircleAlert,
@@ -11,10 +11,10 @@ import {
   Trash2,
   FileText,
 } from "lucide-react";
-import { requestSummary } from "@/lib/api-client";
+import { offlineError, requestSummary } from "@/lib/api-client";
 import { errors } from "@/lib/errors";
 import { SAMPLE_TRANSCRIPT } from "@/lib/sample-transcript";
-import type { ErrorCode, MeetingSummary } from "@/lib/schemas";
+import type { ApiError, MeetingSummary } from "@/lib/schemas";
 import { SummaryResult } from "./summary-result";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
@@ -24,16 +24,18 @@ import { Textarea } from "./ui/textarea";
 const draftKey = "meeting-summarizer:draft";
 
 type Success = { status: "success"; result: MeetingSummary; submitted: string };
-type Status =
+type Settled =
   | { status: "idle" }
-  | { status: "loading"; previous?: Success }
   | Success
-  | { status: "error"; code: ErrorCode; message: string };
+  | ({ status: "error"; repeats?: number } & ApiError["error"]);
+type Status =
+  Settled | { status: "loading"; previous: Settled; showProgress: boolean };
 
 type FormState = Status & { transcript: string; shortcut: string };
 type Action =
   | Status
   | { type: "restore"; transcript: string; shortcut: string }
+  | { type: "progress" }
   | { type: "cancel" }
   | { type: "undo"; snapshot: FormState }
   | { type: "clear" }
@@ -46,12 +48,18 @@ function reducer(state: FormState, action: Action): FormState {
       shortcut: state.shortcut,
       ...action,
     };
+  if (action.type === "progress")
+    return state.status === "loading"
+      ? { ...state, showProgress: true }
+      : state;
   if (action.type === "cancel") {
     if (state.status !== "loading") return state;
     return {
       transcript: state.transcript,
       shortcut: state.shortcut,
-      ...(state.previous ?? { status: "idle" }),
+      ...(state.previous.status === "success"
+        ? state.previous
+        : { status: "idle" as const }),
     };
   }
   if (action.type === "undo") return action.snapshot;
@@ -87,6 +95,28 @@ function storeDraft(text: string) {
   }
 }
 
+function LoadingHint({ shortcut }: { shortcut: string }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const timer = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - start) / 1000);
+      if (elapsed >= 3) setSeconds(elapsed);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return seconds < 3 ? (
+    <kbd className="hidden sm:inline">{shortcut}</kbd>
+  ) : (
+    <span
+      aria-live="off"
+      className="inline-block w-60 max-w-full text-left tabular-nums"
+    >
+      Прошло {seconds} с · обычно 5–15 секунд
+    </span>
+  );
+}
+
 export function MeetingForm({ maxChars }: { maxChars: number }) {
   const [state, dispatch] = useReducer(reducer, {
     status: "idle",
@@ -95,13 +125,16 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
   });
   const field = useRef<HTMLTextAreaElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const focusTarget = useRef<"submit" | "result" | null>(null);
+  const focusTarget = useRef<"submit" | "result" | "retry" | null>(null);
   const pending = useRef<AbortController | null>(null);
   const { transcript, shortcut, status } = state;
   const loading = status === "loading";
+  const showProgress = loading && state.showProgress;
+  const view = loading && !state.showProgress ? state.previous : state;
   const text = transcript.trim();
-  const isStale = status === "success" && text !== state.submitted;
+  const isStale = view.status === "success" && text !== view.submitted;
   const tooLong = transcript.length > maxChars;
   const empty = status === "error" && state.code === "EMPTY_TRANSCRIPT";
   const hint = tooLong
@@ -138,6 +171,7 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
   }, [transcript, shortcut]);
 
   useEffect(() => {
+    if (focusTarget.current === "retry") retryButton.current?.focus();
     if (focusTarget.current === "submit") submitButton.current?.focus();
     if (focusTarget.current === "result") {
       heading.current?.focus({ preventScroll: true });
@@ -151,7 +185,7 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
       });
     }
     focusTarget.current = null;
-  }, [status]);
+  }, [state]);
 
   function cancel() {
     const controller = pending.current;
@@ -165,14 +199,18 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
 
   useEffect(() => {
     if (!loading) return;
+    const timer = setTimeout(() => dispatch({ type: "progress" }), 300);
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") cancel();
     }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [loading]);
 
-  async function submit() {
+  async function submit(retry = false) {
     if (pending.current || loading || tooLong) return;
 
     if (!text) {
@@ -184,25 +222,34 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
       field.current?.focus();
       return;
     }
+    function fail(error: ApiError["error"]) {
+      if (retry) focusTarget.current = "retry";
+      const repeats =
+        state.status === "error" &&
+        state.code === error.code &&
+        state.message === error.message
+          ? (state.repeats ?? 0) + 1
+          : 0;
+      dispatch({ status: "error", ...error, repeats });
+    }
+
+    if (navigator.onLine === false) {
+      fail(offlineError);
+      return;
+    }
     const controller = new AbortController();
     pending.current = controller;
     toast.dismiss("undo-transcript");
-    dispatch({
-      status: "loading",
-      previous:
-        status === "success"
-          ? { status, result: state.result, submitted: state.submitted }
-          : undefined,
-    });
+    dispatch({ status: "loading", previous: state, showProgress: false });
     const result = await requestSummary(text, controller.signal);
     if (pending.current !== controller || controller.signal.aborted) return;
     pending.current = null;
-    if (!("error" in result)) focusTarget.current = "result";
-    dispatch(
-      "error" in result
-        ? { status: "error", ...result.error }
-        : { status: "success", result, submitted: text },
-    );
+    if ("error" in result) {
+      fail(result.error);
+      return;
+    }
+    focusTarget.current = "result";
+    dispatch({ status: "success", result, submitted: text });
   }
 
   function replaceText(action: "clear" | "example") {
@@ -233,17 +280,19 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
     field.current?.focus();
   }
 
-  const preview = status === "idle" || empty;
+  const preview =
+    view.status === "idle" ||
+    (view.status === "error" && view.code === "EMPTY_TRANSCRIPT");
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[5fr_7fr] lg:gap-10">
       <form
-        className="min-w-0 lg:sticky lg:top-6"
+        className="min-w-0 lg:sticky lg:top-6 lg:flex lg:h-(--panel-height) lg:flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-1">
+        <div className="mb-3 flex items-center justify-between gap-x-1">
           <label
             htmlFor="transcript"
             className="text-xl font-semibold tracking-tight"
@@ -264,12 +313,12 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
           </div>
         </div>
         <div
-          className={`bg-card focus-within:ring-ring focus-within:ring-offset-background overflow-hidden rounded-xl border shadow-xs focus-within:ring-2 focus-within:ring-offset-2 ${hint ? "border-destructive" : "border-input"}`}
+          className={`bg-card focus-within:ring-ring focus-within:ring-offset-background overflow-hidden rounded-xl border shadow-xs focus-within:ring-2 focus-within:ring-offset-2 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col ${hint ? "border-destructive" : "border-input"}`}
         >
           <Textarea
             id="transcript"
             ref={field}
-            className="max-h-96 min-h-60 resize-none overflow-y-auto rounded-xl border-0 bg-transparent px-5 pt-4 leading-relaxed shadow-none outline-none! focus-visible:ring-0 md:text-base lg:max-h-[max(324px,52vh)] lg:min-h-[324px] dark:bg-transparent"
+            className="thin-scroll max-h-[50dvh] min-h-[min(15rem,50dvh)] resize-none overflow-y-auto overscroll-contain rounded-xl border-0 bg-transparent px-5 pt-4 leading-relaxed whitespace-break-spaces shadow-none outline-none! focus-visible:ring-0 md:text-base lg:field-sizing-fixed lg:max-h-none lg:min-h-0 lg:flex-1 dark:bg-transparent"
             placeholder="Вставьте расшифровку встречи с репликами участников…"
             value={transcript}
             readOnly={loading}
@@ -289,7 +338,7 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
               }
             }}
           />
-          <div className="flex min-h-11 flex-wrap items-center justify-end px-3">
+          <div className="flex min-h-11 items-center justify-end px-1 sm:px-3">
             {!preview && (
               <Button
                 type="button"
@@ -317,14 +366,14 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
             </p>
           )}
         </div>
-        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+        <div className="mt-5 flex flex-col gap-2 md:flex-row">
           <Button
             ref={submitButton}
             type="submit"
-            className="hover:bg-primary/95 h-13 w-full gap-2 rounded-xl text-base sm:w-auto sm:flex-1"
+            className="h-13 w-full gap-2 rounded-xl text-base md:w-auto md:flex-1"
             disabled={loading || tooLong}
           >
-            {loading ? (
+            {showProgress ? (
               <>
                 <LoaderCircle aria-hidden className="animate-spin" />
                 Анализируем встречу…
@@ -336,61 +385,73 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
               </>
             )}
           </Button>
-          {loading && (
+          {showProgress && (
             <Button
               type="button"
               variant="outline"
-              className="h-13 w-full rounded-xl px-4 sm:w-auto"
+              className="h-13 w-full rounded-xl px-4 md:w-auto"
               onClick={cancel}
             >
               Отменить
             </Button>
           )}
         </div>
-        <div className="text-muted-foreground mt-3 hidden min-h-5 text-center text-sm sm:block">
-          <kbd>{shortcut}</kbd>
+        <div className="text-muted-foreground mt-3 min-h-5 text-center text-sm max-sm:has-[kbd]:hidden">
+          {loading ? (
+            <LoadingHint shortcut={shortcut} />
+          ) : (
+            <kbd className="hidden sm:inline">{shortcut}</kbd>
+          )}
         </div>
       </form>
       <section aria-label="Результат" className="min-w-0">
         <div aria-live="polite">
           <span className="sr-only">
-            {loading
+            {showProgress
               ? "Готовим резюме…"
               : status === "success"
                 ? "Резюме готово"
                 : ""}
           </span>
-          {status === "error" && !empty && (
-            <Card
-              role="alert"
-              className="border-destructive/70 border py-6 ring-0"
-            >
-              <CardContent className="flex items-start gap-3 px-5 sm:px-6">
-                <CircleAlert
-                  aria-hidden
-                  className="text-destructive size-6 shrink-0"
-                />
-                <div className="space-y-4">
-                  <p className="text-base leading-6">{state.message}</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={tooLong}
-                    onClick={submit}
-                  >
-                    <RotateCcw aria-hidden />
-                    Повторить
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          )}
         </div>
+        {view.status === "error" && !preview && (
+          <Card className="border-destructive/70 relative border py-6 ring-0">
+            <CardContent className="flex items-start gap-3 px-5 sm:px-6">
+              <CircleAlert
+                aria-hidden
+                className="text-destructive size-6 shrink-0"
+              />
+              <div className="space-y-4">
+                <p
+                  role="alert"
+                  key={view.repeats}
+                  className={`text-base leading-6 ${view.repeats ? "retry-highlight" : ""}`}
+                >
+                  {view.message}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="max-md:w-full"
+                  ref={retryButton}
+                  disabled={loading || tooLong}
+                  onClick={() => void submit(true)}
+                >
+                  <RotateCcw aria-hidden />
+                  Повторить
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
         <div aria-busy={loading}>
           {preview && (
-            <ResultPreview onExample={() => replaceText("example")} />
+            <ResultPreview
+              disabled={loading}
+              onExample={() => replaceText("example")}
+            />
           )}
-          {loading && <ResultSkeleton />}
+          {showProgress && <ResultSkeleton />}
           {isStale && (
             <div className="bg-card mb-4 flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm">
               <Info aria-hidden className="text-primary size-5" />
@@ -400,17 +461,18 @@ export function MeetingForm({ maxChars }: { maxChars: number }) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={submit}
-                disabled={!text || tooLong}
+                className="max-md:w-full"
+                onClick={() => void submit()}
+                disabled={loading || !text || tooLong}
               >
                 Обновить резюме
               </Button>
             </div>
           )}
-          {status === "success" && (
+          {view.status === "success" && (
             <SummaryResult
               heading={heading}
-              result={state.result}
+              result={view.result}
               isStale={isStale}
             />
           )}

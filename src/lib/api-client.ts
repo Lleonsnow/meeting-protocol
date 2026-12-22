@@ -6,6 +6,12 @@ import {
   type MeetingSummary,
 } from "./schemas";
 
+export const offlineError = {
+  code: "LLM_UNAVAILABLE",
+  message:
+    "Нет соединения с интернетом. Проверьте подключение и попробуйте ещё раз",
+} satisfies ApiError["error"];
+
 const invalidResponse: ApiError = {
   error: { code: "INTERNAL", message: errors.INTERNAL.message },
 };
@@ -34,7 +40,7 @@ export async function requestSummary(
         code: "LLM_UNAVAILABLE",
         message: timeout.signal.aborted
           ? "Время ожидания истекло. Попробуйте ещё раз"
-          : "Нет соединения с интернетом. Проверьте подключение и попробуйте ещё раз",
+          : offlineError.message,
       },
     };
   } finally {

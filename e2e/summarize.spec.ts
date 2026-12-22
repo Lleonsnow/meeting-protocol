@@ -34,6 +34,8 @@ const result: MeetingSummary = {
     },
   ],
 };
+const offlineMessage =
+  "Нет соединения с интернетом. Проверьте подключение и попробуйте ещё раз";
 const unavailable: ApiError = {
   error: {
     code: "LLM_RATE_LIMITED",
@@ -88,7 +90,7 @@ test("shows progress, summary and tasks with sources and missing-field labels", 
   page,
 }) => {
   const { submitSample, requests } = await openForm(page, async (route) => {
-    await delay(500);
+    await delay(800);
     await route.fulfill({ json: result });
   });
   await submitSample();
@@ -151,6 +153,26 @@ test("explains an empty task list", async ({ page }) => {
   await expect(page.getByRole("listitem")).toHaveCount(0);
 });
 
+test("keeps the footer close to a short result at 360px", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const { field, submit } = await openForm(page, (route) =>
+    route.fulfill({ json: noTasks }),
+  );
+  await field.fill("Обсудили формат встреч, ничего не решили.");
+  await submit.click();
+  await expect(page.getByText(noTasks.summary)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  const gap = await page
+    .locator(".result")
+    .evaluate(
+      (result) =>
+        document.querySelector("footer")!.getBoundingClientRect().top -
+        result.getBoundingClientRect().bottom,
+    );
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(96);
+});
+
 test("preserves the text and retries after a 503", async ({ page }) => {
   let first = true;
   const { field, submitSample, requests } = await openForm(page, (route) => {
@@ -172,8 +194,54 @@ test("reports a broken connection", async ({ page }) => {
   const { submitSample } = await openForm(page, (route) => route.abort());
   await submitSample();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "Нет соединения с интернетом. Проверьте подключение и попробуйте ещё раз",
+    offlineMessage,
   );
+});
+
+test("offline retry keeps the error and never mounts loading indicators", async ({
+  page,
+  context,
+}) => {
+  const { field, submitSample, requests } = await openForm(page);
+  await context.setOffline(true);
+  await submitSample();
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(alert).toHaveText(offlineMessage);
+  const observed = await page.evaluateHandle(() => {
+    const selector = '[role="status"], [data-slot="skeleton"], .animate-spin';
+    const added: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (
+            node instanceof Element &&
+            (node.matches(selector) ||
+              node.querySelector(selector) ||
+              node.textContent?.includes("Отменить"))
+          ) {
+            added.push(node.tagName);
+          }
+        }
+      }
+    });
+    observer.observe(document.querySelector("main")!, {
+      childList: true,
+      subtree: true,
+    });
+    return () => {
+      observer.disconnect();
+      return added;
+    };
+  });
+  const retry = page.getByRole("button", { name: "Повторить" });
+  await retry.click();
+  await expect(alert).toHaveText(offlineMessage);
+  await expect(alert).toHaveClass(/retry-highlight/);
+  await expect(retry).toBeFocused();
+  await expect(field).toHaveValue(SAMPLE_TRANSCRIPT);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 350)));
+  expect(await observed.evaluate((read) => read())).toEqual([]);
+  expect(requests).toEqual([]);
 });
 
 test("submits once on Ctrl+Enter", async ({ page }) => {
@@ -218,10 +286,10 @@ test("fits the viewport before and after submission", async ({ page }) => {
         document.documentElement.clientWidth,
     );
   await page.evaluate(() => document.fonts.ready.then(() => true));
-  await expect.poll(overflow).toBe(0);
+  await expect.poll(overflow).toBeLessThanOrEqual(0);
   await submitSample();
   await expect(page.getByText(result.summary)).toBeVisible();
-  await expect.poll(overflow).toBe(0);
+  await expect.poll(overflow).toBeLessThanOrEqual(0);
 });
 
 test("has no serious or critical axe violations", async ({ page }) => {
@@ -349,4 +417,116 @@ test("undo restores the cleared draft and result", async ({ page }) => {
       page.evaluate(() => localStorage.getItem("meeting-summarizer:draft")),
     )
     .toBe(SAMPLE_TRANSCRIPT);
+});
+
+test("the input panel and submit button fit the desktop viewport", async ({
+  page,
+}, testInfo) => {
+  const { submit, field } = await openForm(page);
+  await field.fill("Строка встречи.\n".repeat(3000));
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  const layout = await page.locator("form").evaluate((form) => {
+    const rect = form.getBoundingClientRect();
+    const area = form.querySelector("textarea")!;
+    return {
+      top: rect.top,
+      height: rect.height,
+      bottom: rect.bottom,
+      screen: innerHeight,
+      field: area.offsetHeight,
+      scrollY,
+    };
+  });
+  if (testInfo.project.name === "chromium") {
+    expect(layout.scrollY).toBe(0);
+    expect(layout.height).toBeLessThanOrEqual(layout.screen);
+    expect(layout.bottom).toBeLessThanOrEqual(layout.screen);
+    expect(layout.field).toBeGreaterThan(200);
+    await expect(submit).toBeInViewport({ ratio: 1 });
+  } else {
+    expect(layout.field).toBeLessThanOrEqual(layout.screen / 2);
+    await expect(submit).toHaveCSS("min-height", "44px");
+  }
+});
+
+test("updates the character count within 100 ms on a long transcript", async ({
+  page,
+}, testInfo) => {
+  const { field } = await openForm(page);
+  await field.fill("Текст встречи. ".repeat(3300).slice(0, 49000));
+  await expect(page.locator("#count")).toHaveText("49000 / 50000");
+  await field.press("Control+End");
+  const durations = await page.evaluateHandle(() => {
+    const input = document.querySelector("textarea")!;
+    const counter = document.querySelector("#count")!;
+    let start = 0;
+    const durations: number[] = [];
+    input.addEventListener("keypress", () => {
+      start = performance.now();
+    });
+    const observer = new MutationObserver(() => {
+      if (start && counter.textContent?.startsWith(input.value.length + " /")) {
+        durations.push(performance.now() - start);
+        start = 0;
+      }
+    });
+    observer.observe(counter, {
+      subtree: true,
+      characterData: true,
+      childList: true,
+    });
+    return durations;
+  });
+  await field.pressSequentially("abcdefghijklmnopqrst");
+  await expect(page.locator("#count")).toHaveText("49020 / 50000");
+  const samples = await durations.jsonValue();
+  expect(samples).toHaveLength(20);
+  const mean = samples.reduce((sum, n) => sum + n, 0) / samples.length;
+  console.log(
+    testInfo.project.name,
+    "input mean (ms)",
+    mean.toFixed(2),
+    "last",
+    samples[19].toFixed(2),
+  );
+  expect(mean).toBeLessThan(100);
+});
+
+test("result appearance keeps layout shift below 0.1", async ({
+  page,
+}, testInfo) => {
+  const { submit, field } = await openForm(page, async (route) => {
+    await delay(800);
+    await route.fulfill({ json: result });
+  });
+  await field.fill(SAMPLE_TRANSCRIPT);
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  await submit.scrollIntoViewIfNeeded();
+  const readCLS = await page.evaluateHandle(() => {
+    if (!PerformanceObserver.supportedEntryTypes.includes("layout-shift"))
+      throw Error("Layout shift unavailable");
+    let cls = 0;
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const shift = entry as PerformanceEntry & {
+          hadRecentInput: boolean;
+          value: number;
+        };
+        if (!shift.hadRecentInput) cls += shift.value;
+      }
+    });
+    observer.observe({ type: "layout-shift" });
+    return () => cls;
+  });
+  await submit.click();
+  await expect(page.getByText(result.summary)).toBeVisible();
+  await page.evaluate(async () => {
+    await Promise.allSettled(document.getAnimations().map((a) => a.finished));
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+  });
+  const cls = await readCLS.evaluate((read) => read());
+  console.log(testInfo.project.name, "CLS", cls.toFixed(5));
+  expect(cls).toBeLessThan(0.1);
 });

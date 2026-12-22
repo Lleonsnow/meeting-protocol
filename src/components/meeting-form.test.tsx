@@ -1,3 +1,4 @@
+import { pluralize } from "@/lib/pluralize";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Toaster, toast } from "sonner";
@@ -5,6 +6,8 @@ import { SAMPLE_TRANSCRIPT } from "@/lib/sample-transcript";
 import { errors } from "@/lib/errors";
 import { toMarkdown } from "@/lib/to-markdown";
 import { MeetingForm } from "./meeting-form";
+
+vi.mock("@/lib/pluralize", { spy: true });
 
 const fetchMock = vi.fn<typeof fetch>();
 const draftKey = "meeting-summarizer:draft";
@@ -75,12 +78,90 @@ function hang() {
   );
 }
 
-it("blocks duplicate submissions and cancels on unmount", () => {
+it("stays out of loading when offline, including retries", () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const { field, edit, submit, container } = setup();
+  const observer = new MutationObserver(() => {});
+  observer.observe(container, {
+    attributes: true,
+    subtree: true,
+    attributeFilter: ["aria-busy", "readonly"],
+  });
+  edit("Запись");
+  submit();
+  const first = screen.getByRole("alert");
+  expect(first).toHaveTextContent("Нет соединения с интернетом");
+  const retry = screen.getByRole("button", { name: "Повторить" });
+  retry.focus();
+  fireEvent.click(retry);
+  expect(observer.takeRecords()).toHaveLength(0);
+  observer.disconnect();
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(field).toHaveValue("Запись");
+  expect(retry).toHaveFocus();
+  expect(screen.getByRole("alert")).not.toBe(first);
+  expect(screen.getByRole("alert")).toHaveClass("retry-highlight");
+});
+
+it.each([200, 503])(
+  "never mounts indicators for a %i response before 300 ms",
+  async (status) => {
+    vi.useFakeTimers();
+    const error = {
+      code: "LLM_RATE_LIMITED",
+      message: errors.LLM_RATE_LIMITED.message,
+    };
+    const response = Response.json(status === 200 ? result : { error }, {
+      status,
+    });
+    fetchMock.mockImplementationOnce(
+      () => new Promise((resolve) => setTimeout(() => resolve(response), 299)),
+    );
+    const { edit, submit, container } = setup();
+    const indicators: Element[] = [];
+    const observer = new MutationObserver((records) => {
+      const selector = '[data-slot="skeleton"], .animate-spin';
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (
+            node instanceof Element &&
+            (node.matches(selector) ||
+              node.querySelector(selector) ||
+              node.textContent?.includes("Отменить"))
+          )
+            indicators.push(node);
+        }
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    edit("Запись");
+    submit();
+    await act(() => vi.advanceTimersByTimeAsync(299));
+    expect(
+      screen.getByText(status === 200 ? result.summary : error.message),
+    ).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    observer.disconnect();
+    expect(indicators).toHaveLength(0);
+  },
+);
+
+it("locks immediately, shows progress after 300 ms and cancels on unmount", async () => {
+  vi.useFakeTimers();
   hang();
   const { button, field, edit, submit, unmount, container } = setup();
   edit("Встреча");
   submit();
   expect(button).toBeDisabled();
+  expect(field).toHaveAttribute("readonly");
+  expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(299));
+  expect(button).toHaveTextContent("Сделать резюме");
+  expect(screen.queryByText("Отменить")).not.toBeInTheDocument();
+  expect(container.querySelector('[data-slot="skeleton"]')).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(screen.getByText("Отменить")).toBeVisible();
+  expect(button.querySelector(".animate-spin")).toBeInTheDocument();
   expect(button).toHaveTextContent("Анализируем встречу…");
   expect(
     container.querySelector('[aria-busy="true"] [data-slot="skeleton"]'),
@@ -317,7 +398,7 @@ it("restores stale results on cancel and ignores a late response during the next
   await screen.findByText(result.summary);
   edit("Б");
   fireEvent.click(refresh());
-  fireEvent.click(screen.getByText("Отменить"));
+  fireEvent.click(await screen.findByText("Отменить"));
   expect(fetchMock.mock.calls[1][1]?.signal?.aborted).toBe(true);
   expect(button).toHaveFocus();
   expect(field).toHaveValue("Б");
@@ -376,4 +457,49 @@ it("offers undo only when the sample replaces text", async () => {
   expect(field).toHaveValue(SAMPLE_TRANSCRIPT);
   fireEvent.click(await screen.findByRole("button", { name: "Вернуть" }));
   expect(field).toHaveValue("Моя встреча");
+});
+
+it("replaces the shortcut after three seconds and stops the timer on cancellation", async () => {
+  vi.useFakeTimers();
+  hang();
+  const { edit, submit } = setup();
+  edit("Запись");
+  submit();
+  await act(() => vi.advanceTimersByTimeAsync(2999));
+  expect(screen.getByText("Ctrl+Enter")).toBeInTheDocument();
+  expect(screen.queryByText(/Прошло/)).not.toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(screen.getByText("Прошло 3 с · обычно 5–15 секунд")).toHaveAttribute(
+    "aria-live",
+    "off",
+  );
+  expect(screen.queryByText("Ctrl+Enter")).not.toBeInTheDocument();
+  expect(screen.getByText("Готовим резюме…")).toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(
+    screen.getByText("Прошло 4 с · обычно 5–15 секунд"),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Отменить"));
+  await act(() => vi.advanceTimersByTimeAsync(6000));
+  expect(screen.queryByText(/Прошло/)).not.toBeInTheDocument();
+  expect(screen.getByText("Ctrl+Enter")).toBeInTheDocument();
+  submit();
+  expect(screen.queryByText(/Прошло/)).not.toBeInTheDocument();
+});
+
+it("does not render the summary again while typing with unchanged freshness", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json(result));
+  const { edit, submit } = setup();
+  edit("Текст");
+  submit();
+  await screen.findByText(result.summary);
+  // SummaryResult calls pluralize exactly once per render.
+  vi.mocked(pluralize).mockClear();
+  edit("Текст ");
+  expect(pluralize).not.toHaveBeenCalled();
+  edit("Текст Б");
+  expect(pluralize).toHaveBeenCalledTimes(1);
+  edit("Текст Бу");
+  edit("Текст Бук");
+  expect(pluralize).toHaveBeenCalledTimes(1);
 });
