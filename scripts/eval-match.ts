@@ -17,9 +17,9 @@ function mismatches(expected: ExpectedTask, task: Task) {
   const dueMatches =
     expected.due === "absent"
       ? task.dueDate === null
-      : task.dueDate !== null &&
-        (expected.due === "present" ||
-          new RegExp(expected.due, "iu").test(task.dueDate));
+      : expected.due === "present"
+        ? task.dueDate !== null
+        : new RegExp(expected.due, "iu").test(task.dueDate ?? "");
   if (!dueMatches) issues.push(`срок: ожидается ${expected.due}`);
   return issues;
 }

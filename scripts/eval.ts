@@ -38,6 +38,7 @@ export const EvalCaseSchema = z.strictObject({
       forbid: z.array(pattern),
       forbidInSummary: z.array(pattern).optional(),
       maxSummaryItems: z.int().min(1).max(6).optional(),
+      maxP95Ms: z.int().positive().optional(),
       minTasks: z.int().nonnegative(),
       maxTasks: z.int().nonnegative(),
     })
@@ -160,11 +161,20 @@ export async function runEval(args: string[]) {
     report(item.name, results.slice(i * runs, (i + 1) * runs)),
   );
   console.table([...rows, report("Всего", results)]);
+  let failed = false;
+  rows.forEach((row, i) => {
+    const limit = cases[i].expect.maxP95Ms;
+    const p95 = row["p95, мс"];
+    if (limit !== undefined && p95 > limit) {
+      console.error(`${row.кейс}: p95 ${p95} мс больше допустимых ${limit} мс`);
+      failed = true;
+    }
+  });
   results.forEach(({ run, failures }, index) => {
     for (const failure of failures)
       console.error(`${jobs[index].item.name} #${run}: ${failure}`);
   });
-  return results.some((r) => r.failures.length) ? 1 : 0;
+  return failed || results.some((r) => r.failures.length) ? 1 : 0;
 }
 
 if (

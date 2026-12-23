@@ -45,6 +45,19 @@ it("requires explicit nulls and absent deadlines", () => {
   expect(failure).toContain("срок");
 });
 
+it("lets a due pattern accept a missing deadline", () => {
+  const optionalDue = { ...expected, tasks: [{ ...rule, due: "^$|запуск" }] };
+  const withDue = (dueDate: string | null) =>
+    matchExpectations(
+      { ...result, tasks: [{ ...task, dueDate }] },
+      optionalDue,
+      0,
+    );
+  expect(withDue(null)).toEqual([]);
+  expect(withDue("до запуска")).toEqual([]);
+  expect(withDue("в среду")).toHaveLength(1);
+});
+
 it("reports every forbidden field, count, missing task and dropped fragment", () => {
   const failures = matchExpectations(
     result,

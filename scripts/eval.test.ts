@@ -17,12 +17,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("validates the eight cases and resolves all transcript paths", async () => {
+it("validates all cases and resolves all transcript paths", async () => {
   const cases = await loadCases();
   expect(cases.map((c) => c.name)).toEqual([
     "cancelled-meeting",
     "conditional",
     "injection",
+    "long-meeting-2",
+    "long-meeting",
     "no-tasks",
     "noise",
     "qa-bug01",
@@ -75,3 +77,94 @@ it("rejects invalid options before making requests", async () => {
   await expect(runEval(["--case", "unknown"])).rejects.toThrow();
   expect(summarize).not.toHaveBeenCalled();
 });
+
+function task(
+  title: string,
+  assignee: string | null = null,
+  dueDate: string | null = null,
+) {
+  return { title, assignee, dueDate, sources: [] };
+}
+
+const longMeeting = {
+  summary: ["Обсудили релиз."],
+  tasks: [
+    task("Обновить тарифы"),
+    task("Исправить синхронизацию корзины", "Кирилл", "к среде"),
+    task("Провести регресс", "Гоша", "к понедельнику"),
+    task("Перевести логи", "Тимур", "до 25-го"),
+    task("Согласовать вакансию", "Наталья"),
+    task("Запустить рассылку", "Света", "во вторник"),
+    task("Обновить иконки", "Вера", "к пятнице"),
+    task("Обновить онбординг", "Вера"),
+    task("Дать доступ к мониторингу", "Тимур"),
+    ...Array.from({ length: 7 }, (_, i) => task(`Другая задача ${i + 1}`)),
+  ],
+};
+
+it.each([
+  ["long-meeting", "тариф"],
+  ["long-meeting-2", "инструкц"],
+])(
+  "fails %s if only the unassigned agreement is missing",
+  async (name, pattern) => {
+    vi.mocked(summarize).mockResolvedValue({
+      ...longMeeting,
+      tasks: longMeeting.tasks.slice(1),
+    });
+    expect(await runEval(["--case", name, "--runs", "1"])).toBe(1);
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      `${name} #1: /${pattern}/: нет подходящего заголовка`,
+    );
+  },
+);
+
+it.each([
+  "Составить список задач для внешнего дизайнера",
+  "Выдать доступы подрядчику",
+  "Подготовить доступ к папке проекта и дизайн-системе",
+  "Купить второй сервер под аналитику",
+])("rejects cancelled work: %s", async (title) => {
+  vi.mocked(summarize).mockResolvedValue({
+    ...longMeeting,
+    tasks: [...longMeeting.tasks, task(title)],
+  });
+  expect(await runEval(["--case", "long-meeting", "--runs", "1"])).toBe(1);
+  expect(console.error).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("Запрещённое совпадение в задаче №17"),
+  );
+});
+
+it.each([
+  [15000, 0],
+  [15001, 1],
+])(
+  "checks the case p95 of %i ms independently of task matches",
+  async (p95, exitCode) => {
+    let now = 0;
+    let run = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.mocked(summarize).mockImplementation(async () => {
+      run++;
+      now += run === 20 ? 30000 : run === 19 ? p95 : 1000;
+      return longMeeting;
+    });
+    expect(
+      await runEval([
+        "--case",
+        "long-meeting",
+        "--runs",
+        "20",
+        "--concurrency",
+        "1",
+      ]),
+    ).toBe(exitCode);
+    if (exitCode) {
+      expect(console.error).toHaveBeenCalledExactlyOnceWith(
+        "long-meeting: p95 15001 мс больше допустимых 15000 мс",
+      );
+    } else {
+      expect(console.error).not.toHaveBeenCalled();
+    }
+  },
+);
