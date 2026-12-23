@@ -8,6 +8,7 @@ const defaults = {
   LLM_REASONING: "none",
   LLM_MAX_TOKENS: 8000,
   LLM_DEADLINE_MS: 25000,
+  LLM_SCAN_MIN_CHARS: 15000,
   MAX_TRANSCRIPT_CHARS: 50000,
 };
 
@@ -97,3 +98,15 @@ it.each(["4999", "55001", "25000.5", "bad"])(
     expect(getEnv).toThrow("LLM_DEADLINE_MS");
   },
 );
+
+it.each(["0", "1", "50001"])("accepts scan threshold %s", async (value) => {
+  vi.stubEnv("LLM_SCAN_MIN_CHARS", value);
+  const { getEnv } = await import("./env");
+  expect(getEnv().LLM_SCAN_MIN_CHARS).toBe(Number(value));
+});
+
+it.each(["-1", "0.5", "bad"])("rejects scan threshold %s", async (value) => {
+  vi.stubEnv("LLM_SCAN_MIN_CHARS", value);
+  const { getEnv } = await import("./env");
+  expect(getEnv).toThrow("LLM_SCAN_MIN_CHARS");
+});

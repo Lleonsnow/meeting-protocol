@@ -55,13 +55,23 @@ it("includes agreed actions without an owner and excludes unaccepted ideas", () 
   expect(SYSTEM_PROMPT).toContain("suggestions that were not accepted");
 });
 
+it("checks the whole meeting and keeps agreed tasks with a deferred owner", () => {
+  for (const rule of [
+    "scan the entire transcript from start to finish",
+    "no limit on the number of tasks",
+    "deferred owner",
+    "кто сделает — решим позже",
+    "is an agreed task with assignee null",
+  ])
+    expect(SYSTEM_PROMPT).toContain(rule);
+});
+
 it("merges updates, filters unagreed work and uses single-utterance sources", () => {
   for (const rule of [
     "1–6 items",
     "only a few utterances, return exactly 1–2 items",
     "never add a third item",
     "key themes",
-    "deferred owner",
     "One commitment = one task",
     "cancelled",
     "postponed",

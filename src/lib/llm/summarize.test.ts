@@ -39,6 +39,7 @@ beforeEach(() => {
   vi.stubEnv("LLM_TEMPERATURE", "0.4");
   vi.stubEnv("LLM_REASONING", undefined);
   vi.stubEnv("LLM_DEADLINE_MS", "25000");
+  vi.stubEnv("LLM_SCAN_MIN_CHARS", undefined);
   vi.stubEnv("LLM_MAX_TOKENS", "12000");
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -370,4 +371,184 @@ it("shares the deadline and passes the remaining 5000 ms to the format retry", a
   expect(first[1].timeout).toBe(25000);
   expect(second[1].timeout).toBe(5000);
   expect(second[1].signal).toBe(first[1].signal);
+});
+
+const longText = (
+  transcript + " Проверим макет. Исполнителя выберем позже."
+).padEnd(15000, " ");
+const task = {
+  title: "Проверить макет",
+  assignee: null,
+  dueDate: null,
+  sources: ["Проверим макет"],
+};
+const candidate = { ...task, ownerOpenQuote: "исполнителя   выберем позже!" };
+const emptyScan = response('{"tasks":[]}');
+const found = response(JSON.stringify({ tasks: [candidate] }));
+
+function scanLog() {
+  return JSON.parse(vi.mocked(console.info).mock.calls.at(-1)![0]).scan;
+}
+
+it("makes one request just below the scan threshold", async () => {
+  create.mockResolvedValue(response(json));
+  await expect(summarize(longText.slice(1))).resolves.toEqual(result);
+  expect(create).toHaveBeenCalledTimes(1);
+});
+
+it("starts all chunks before the main response and filters evidence without charging eval for drops", async () => {
+  const main = Promise.withResolvers<ReturnType<typeof response>>();
+  create
+    .mockReturnValueOnce(main.promise)
+    .mockResolvedValueOnce(
+      response(
+        JSON.stringify({
+          tasks: [
+            { ...candidate, assignee: "Аня" },
+            { ...candidate, ownerOpenQuote: null },
+            { ...candidate, ownerOpenQuote: "Проверим." },
+            { ...candidate, ownerOpenQuote: "Выдуманная цитата" },
+            { ...candidate, title: "Лишняя", sources: ["Выдуманная цитата"] },
+            { ...candidate, sources: [...task.sources, "Выдуманная цитата"] },
+          ],
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(found)
+    .mockResolvedValue(emptyScan);
+  const onAttempt = vi.fn();
+  const pending = summarize(longText, onAttempt);
+  expect(create).toHaveBeenCalledTimes(5);
+  for (const [body, options] of create.mock.calls.slice(1)) {
+    expect(body.response_format.json_schema).toMatchObject({
+      name: "unowned_tasks",
+      strict: true,
+      schema: {
+        additionalProperties: false,
+        properties: {
+          tasks: {
+            items: {
+              additionalProperties: false,
+              required: expect.arrayContaining([
+                "ownerOpenQuote",
+                "sources",
+                "title",
+                "assignee",
+                "dueDate",
+              ]),
+            },
+          },
+        },
+      },
+    });
+    expect(options.signal).toBe(create.mock.calls[0][1].signal);
+    expect(options.timeout).toBeLessThanOrEqual(
+      create.mock.calls[0][1].timeout,
+    );
+  }
+  main.resolve(response(json));
+  await expect(pending).resolves.toEqual({ ...result, tasks: [task] });
+  expect(onAttempt.mock.calls).toEqual(
+    Array(5).fill([{ cost: usage.cost, sourcesDropped: 0 }]),
+  );
+  expect(scanLog()).toMatchObject({
+    chunks: 4,
+    failed: 0,
+    candidates: 3,
+    added: 1,
+    ms: expect.any(Number),
+    usage: Array(4).fill(usage),
+  });
+});
+
+it("omits temperature from every request when explicitly empty", async () => {
+  vi.resetModules();
+  vi.stubEnv("LLM_TEMPERATURE", "");
+  vi.stubEnv("LLM_SCAN_MIN_CHARS", "0");
+  const { summarize } = await import("./summarize");
+  create.mockResolvedValueOnce(response(json)).mockResolvedValue(emptyScan);
+  await summarize(transcript);
+  expect(create).toHaveBeenCalledTimes(5);
+  for (const [body] of create.mock.calls)
+    expect(body).not.toHaveProperty("temperature");
+});
+
+it("uses other chunks on failure and keeps sensitive data out of logs", async () => {
+  create
+    .mockResolvedValueOnce(response(json))
+    .mockRejectedValueOnce(new Error(transcript + key))
+    .mockResolvedValueOnce({ ...found, usage: { ...usage, extra: key } })
+    .mockResolvedValue(emptyScan);
+  await expect(summarize(longText)).resolves.toEqual({
+    ...result,
+    tasks: [task],
+  });
+  expect(scanLog()).toMatchObject({ failed: 1, added: 1 });
+  const logs = JSON.stringify([
+    vi.mocked(console.info).mock.calls,
+    vi.mocked(console.error).mock.calls,
+  ]);
+  for (const secret of [
+    key,
+    transcript,
+    task.title,
+    task.sources[0],
+    candidate.ownerOpenQuote,
+  ])
+    expect(logs).not.toContain(secret);
+});
+
+it("keeps the primary answer if all chunks fail and never retries malformed chunks", async () => {
+  create
+    .mockResolvedValueOnce(response(json))
+    .mockResolvedValueOnce(response("bad"))
+    .mockRejectedValue(new Error());
+  await expect(summarize(longText)).resolves.toEqual(result);
+  expect(create).toHaveBeenCalledTimes(5);
+  expect(scanLog()).toMatchObject({ failed: 4, added: 0 });
+});
+
+it.each([
+  [1000, 5000],
+  [24000, 1000],
+])(
+  "bounds the wait after a %i ms primary response to %i ms",
+  async (delay, wait) => {
+    useDeadlineClock();
+    create
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve(response(json)), delay),
+          ),
+      )
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(found)
+      .mockResolvedValue(emptyScan);
+    const pending = summarize(longText);
+    const signal = create.mock.calls[1][1].signal;
+    await vi.advanceTimersByTimeAsync(delay + wait - 1);
+    expect(signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toEqual({ ...result, tasks: [task] });
+    expect(signal.aborted).toBe(true);
+    expect(scanLog()).toMatchObject({ failed: 1, added: 1, ms: delay + wait });
+  },
+);
+
+it("cancels the scan on main failure and preserves the main error", async () => {
+  const cancelled = vi.fn();
+  create.mockRejectedValueOnce(new APIConnectionError({})).mockImplementation(
+    (_body, { signal }: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          cancelled();
+          reject(new APIUserAbortError());
+        });
+      }),
+  );
+  await expect(summarize(longText)).rejects.toMatchObject({
+    code: "LLM_UNAVAILABLE",
+  });
+  expect(cancelled).toHaveBeenCalledTimes(4);
 });
